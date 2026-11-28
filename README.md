@@ -8,7 +8,7 @@ hero effectiveness, behaviour tags and a full match browser.
 
 ## ⬇️ Download
 
-### **[Download RTA Arkylizer v1.1.0 →](https://github.com/nhatbh/rta-arkylizer/raw/release/dist/rta-arkylizer-1.1.0.zip)**
+### **[Download RTA Arkylizer v1.1.1 →](https://github.com/nhatbh/rta-arkylizer/raw/release/dist/rta-arkylizer-1.1.1.zip)**
 
 Click the link above to download the file.
 

@@ -1501,9 +1501,15 @@
 			row.tabIndex = 0;
 			row.setAttribute('role', 'button');
 			row.setAttribute('aria-expanded', String(state.heroOpen === h.code));
-			var td0 = el('td', 'e7rta-hero-cell');
-			td0.appendChild(icon(h.portrait, h.name, 'e7rta-portrait'));
-			td0.appendChild(document.createTextNode(h.name));
+			// the cell stays a real table cell (a flex <td> stops the column sizing to its content and lets
+			// the name spill into the next column); the flex layout lives on a wrapper inside it
+			var td0 = el('td', 'e7rta-hero-td');
+			var hc = el('div', 'e7rta-hero-cell');
+			hc.appendChild(icon(h.portrait, h.name, 'e7rta-portrait'));
+			var hn = el('span', 'e7rta-hero-name', h.name);
+			hn.title = h.name;
+			hc.appendChild(hn);
+			td0.appendChild(hc);
 			row.appendChild(td0);
 			var best = h.slots.slice().sort(function (a, b) { return b.games - a.games; })[0];
 			var gcell = el('td');
