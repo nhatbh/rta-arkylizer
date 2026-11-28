@@ -155,7 +155,9 @@ html.e7rta-lock { overflow: hidden !important; }
 	--e7rta-floor-color: rgba(40, 90, 190, .13);
 }
 .e7rta--champion {
-	--e7rta-hue: 92; --e7rta-chroma: .04; --e7rta-lift: .009;
+	/* black and gold: near-neutral obsidian surfaces under a bright gold accent and champagne light,
+	   so Champion reads as luxury rather than as a brighter version of Gold's amber-on-brown */
+	--e7rta-hue: 85; --e7rta-chroma: .009; --e7rta-lift: .006;
 	--e7rta-accent: oklch(.87 .15 92); --e7rta-accent-soft: oklch(.87 .15 92 / .2);
 	--rk1: #fff6d2; --rk2: #eec257; --rk3: #9a6a0c; --rkglow: rgba(238, 194, 87, .6);
 	--e7rta-sheen-color: rgba(238, 194, 87, .24);
@@ -188,10 +190,109 @@ html.e7rta-lock { overflow: hidden !important; }
 	--e7rta-floor-color: rgba(120, 90, 255, .1);
 	--rk-text: linear-gradient(102deg, #2b86cf, #eafaff 16%, #57c4f2 36%, #ffffff 50%, #6fd7ff 64%, #cdf3ff 84%, #2b86cf);
 }
+/* ---------- duotone: every tier keeps its base colour and gains a signature second colour ----------
+   The second colour drives the background aurora, the highlight kickers and the secondary glows, so
+   neighbouring tiers that share a family stop looking alike: Gold is amber + ember orange, Champion is
+   gold + royal blue; Challenger is azure + indigo, Legend is cyan + aurora pink. */
+.e7rta { --e7rta-accent-2: oklch(.72 .05 250); }
+.e7rta--bronze { --e7rta-accent-2: oklch(.64 .15 30); }
+.e7rta--silver { --e7rta-accent-2: oklch(.84 .08 210); }
+.e7rta--gold { --e7rta-accent-2: oklch(.74 .17 55); }
+.e7rta--master { --e7rta-accent-2: oklch(.80 .12 192); }
+.e7rta--challenger { --e7rta-accent-2: oklch(.64 .19 282); }
+.e7rta--champion { --e7rta-accent-2: oklch(.94 .045 95); }
+.e7rta--warlord { --e7rta-accent-2: oklch(.70 .22 345); }
+.e7rta--emperor { --e7rta-accent-2: oklch(.86 .15 88); }
+.e7rta--legend { --e7rta-accent-2: oklch(.76 .17 330); }
+
+/* ---------- the cosmos: one immersive sky behind the whole card ----------
+   Nebula clouds are real fractal noise (SVG feTurbulence) tinted with the rank's colours: three layers at
+   different scales, each confined to its own regions and drifting very slowly. A canvas starfield
+   (render.js) carries hundreds of stars, a dense dust lane and the odd bright star with spikes; a few
+   stars twinkle. The sky fills the top of the card and fades into deep space where the match list runs. */
+.e7rta { background: oklch(calc(0.125 + var(--e7rta-lift)) calc(var(--e7rta-chroma) * 1.5) var(--e7rta-hue)); }
+.e7rta-bgfx { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.e7rta-sky { position: absolute; left: 0; right: 0; top: 0; height: 1700px; -webkit-mask: linear-gradient(180deg, #000 52%, transparent); mask: linear-gradient(180deg, #000 52%, transparent); }
+.e7rta-neb-gl { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }
+.e7rta-stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+}
+
+/* glass: the panels float over the sky instead of hiding it */
+.e7rta-top { background: color-mix(in oklch, var(--e7rta-bg) 50%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.e7rta-box, .e7rta-trophy, .e7rta-sig, .e7rta-hl-prime, .e7rta-trio, .e7rta-match, .e7rta-hdetail, .e7rta-hstat {
+	-webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2);
+}
+/* ---------- E7WC design language, applied globally ----------
+   After the world-championship key art: a deep cosmic base, faceted crystal forms, chrome headline type,
+   luminous edge lines and cut corners. The language is shared by every tier; the colour is always the
+   rank's own (accent, second colour, rank metal). */
+/* cosmic base: a deep vignette and a faint, static dust of stars */
+.e7rta-bgfx::before {
+	content: ""; position: absolute; inset: 0; z-index: 0;
+	background: radial-gradient(130% 90% at 50% 12%, transparent 42%, oklch(0.07 0.05 var(--e7rta-hue) / .6));
+}
+/* luminous edge lines between the big regions */
+.e7rta-top { border-bottom-color: transparent; }
+.e7rta-top::after, .e7rta-hl::before, .e7rta-tabs::before {
+	content: ""; position: absolute; left: 0; right: 0; height: 1px; pointer-events: none;
+	background: linear-gradient(90deg, transparent, var(--e7rta-line) 20%, var(--e7rta-line) 80%, transparent);
+	opacity: 1;
+}
+.e7rta-top::after { bottom: -1px; }
+.e7rta-hl::before, .e7rta-tabs::before { top: -1px; }
+.e7rta-hl, .e7rta-tabs { border-top-color: transparent; }
+/* cards: one even radius everywhere; glows sit inside the card */
+.e7rta-box, .e7rta-trophy, .e7rta-sig, .e7rta-hl-prime, .e7rta-trio { border-radius: 12px; }
+.e7rta-box--hot::after { box-shadow: inset 0 0 22px color-mix(in oklch, var(--e7rta-accent) 40%, transparent); }
+.e7rta-box--shimmer { animation-name: e7rta-hot-pulse-in; }
+@keyframes e7rta-hot-pulse-in {
+	0%, 100% { box-shadow: inset 0 0 12px color-mix(in oklch, var(--e7rta-accent) 22%, transparent); }
+	16% { box-shadow: inset 0 0 30px color-mix(in oklch, var(--e7rta-accent) 50%, transparent); }
+	32% { box-shadow: inset 0 0 12px color-mix(in oklch, var(--e7rta-accent) 22%, transparent); }
+}
+.e7rta-trophy--rare, .e7rta-sig--top { box-shadow: inset 0 0 30px -8px var(--rkglow); }
+.e7rta-trophy:hover, .e7rta-sig:hover { box-shadow: inset 0 0 34px -10px var(--rkglow); }
+
+/* content sits above the background layer */
+.e7rta-top, .e7rta-layout, .e7rta-hl, .e7rta-tabs { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) {
+}
+
 /* the four metal tiers get a halo so they read as forged rather than merely tinted */
 .e7rta--champion, .e7rta--warlord, .e7rta--emperor, .e7rta--legend {
 	border-color: color-mix(in oklch, var(--rk2) 34%, var(--e7rta-line));
 	box-shadow: 0 32px 90px rgba(0, 0, 0, .58), 0 1px 0 rgba(255, 255, 255, .05) inset, 0 0 74px -32px var(--rkglow);
+}
+
+/* ---------- prestige: the higher the tier, the more the card comes alive ----------
+   Champion+  an aura of the rank's metal orbits the card's border
+   Warlord+   particles drift up through the banner (embers for Emperor, starlight for Legend)
+   All metal  the season figure catches the same specular sweep as the tier name */
+
+.e7rta-banner { position: relative; overflow: hidden; }
+.e7rta-banner > * { position: relative; z-index: 1; }
+.e7rta--warlord .e7rta-banner::after, .e7rta--emperor .e7rta-banner::after, .e7rta--legend .e7rta-banner::after {
+	content: ""; position: absolute; left: 0; right: 0; top: 0; height: 200%; z-index: 0; pointer-events: none;
+	background-image:
+		radial-gradient(1.6px 1.6px at 8% 78%, var(--rk1), transparent),
+		radial-gradient(1.2px 1.2px at 21% 34%, var(--rk2), transparent),
+		radial-gradient(2px 2px at 37% 88%, var(--rk1), transparent),
+		radial-gradient(1.2px 1.2px at 52% 18%, var(--rk2), transparent),
+		radial-gradient(1.6px 1.6px at 66% 62%, var(--rk1), transparent),
+		radial-gradient(1px 1px at 79% 40%, var(--rk1), transparent),
+		radial-gradient(2px 2px at 91% 84%, var(--rk2), transparent);
+	background-size: 100% 50%;
+	opacity: .55; mix-blend-mode: screen;
+	animation: e7rta-drift 14s linear infinite;
+}
+.e7rta--emperor .e7rta-banner::after { opacity: .75; animation-duration: 9s; }
+.e7rta--legend .e7rta-banner::after { opacity: .85; animation: e7rta-drift 16s linear infinite, e7rta-twinkle 3.2s ease-in-out infinite; }
+@keyframes e7rta-drift { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@keyframes e7rta-twinkle { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.8); } }
+
+
+@media (prefers-reduced-motion: reduce) {
+	.e7rta::before, .e7rta-banner::after, .e7rta-hero-v, .e7rta-hero-badge { animation: none !important; }
 }
 
 /* ---------- top bar ---------- */
@@ -228,29 +329,47 @@ html.e7rta-lock { overflow: hidden !important; }
 }
 .e7rta-cardtitle em { font-style: normal; text-transform: none; letter-spacing: 0; color: var(--e7rta-faint); font-weight: 500; font-size: 11px; }
 
-/* ---------- player banner ---------- */
-.e7rta-banner {
-	display: grid; grid-template-columns: 58px minmax(0, 1fr) 76px; gap: 6px 14px; align-items: center;
-	padding: 18px 20px 16px;
-	background:
-		radial-gradient(360px 180px at 100% 0%, color-mix(in oklch, var(--e7rta-accent) 20%, transparent), transparent 72%),
-		radial-gradient(440px 210px at 100% 0%, var(--e7rta-sheen-color), transparent 70%),
-		linear-gradient(180deg, var(--e7rta-panel), var(--e7rta-bg-2));
-	transition: background .4s ease-out;
+/* ---------- player banner: the rank emblem, clean ----------
+   No props around it: the emblem sits in the open sky with a contact shadow and a faint rim of its own
+   metal, and the tier name sits under it. The sky behind does the atmosphere. */
+.e7rta-banner { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0 20px 16px; background: transparent; }
+.e7rta-banner::after { display: none !important; }
+.e7rta-stage { position: relative; height: 150px; margin: 10px -20px 0; display: grid; place-items: center; }
+.e7rta-stage > * { grid-area: 1 / 1; }
+/* your constellation, drawn faintly around the emblem (render.js) */
+.e7rta-const { width: 100%; height: 100%; }
+.e7rta-const svg { width: 100%; height: 100%; overflow: visible; }
+/* lines draw themselves in once, then rest; a faint light travels along them now and then */
+.e7rta-cl-line { fill: none; stroke: color-mix(in oklch, var(--rk1) 42%, transparent); stroke-width: .9; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: e7rta-cl-draw 2.4s cubic-bezier(.5, 0, .2, 1) forwards; }
+@keyframes e7rta-cl-draw { to { stroke-dashoffset: 0; } }
+.e7rta-cl-pulse { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: .06 1.1; stroke-dashoffset: 1.12; opacity: 0; filter: drop-shadow(0 0 3px var(--rk1)); animation: e7rta-cl-pulse var(--p, 10s) linear infinite; animation-delay: var(--d, 3s); }
+@keyframes e7rta-cl-pulse { 0% { stroke-dashoffset: 1.12; opacity: 0; } 6% { opacity: .85; } 30% { stroke-dashoffset: 0; opacity: .85; } 34%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+/* each star breathes on its own rhythm; they light up in order as the lines arrive */
+.e7rta-cl-star { fill: #fff; opacity: 0; transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 0 2.5px var(--rk1)) drop-shadow(0 0 6px var(--rkglow)); animation: e7rta-cl-in .6s ease-out forwards, e7rta-cl-tw var(--p, 4s) ease-in-out infinite; animation-delay: var(--d, 0s), calc(var(--d, 0s) + .6s); }
+@keyframes e7rta-cl-in { from { opacity: 0; transform: scale(.2); } to { opacity: .8; transform: scale(1); } }
+@keyframes e7rta-cl-tw { 0%, 100% { opacity: .8; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) {
+	.e7rta-cl-line { animation: none; stroke-dashoffset: 0; }
+	.e7rta-cl-pulse { display: none; }
+	.e7rta-cl-star { animation: none; opacity: .8; }
 }
-.e7rta-avatar { grid-column: 1; width: 58px; height: 58px; border-radius: 14px; object-fit: cover; object-position: top; border: 1px solid var(--e7rta-line); background: var(--e7rta-bg-2); }
-.e7rta-who { grid-column: 2; min-width: 0; }
-.e7rta-name { font-size: 17px; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.e7rta-emblem {
+	width: 108px; height: 108px; object-fit: contain;
+	filter: drop-shadow(0 10px 14px rgb(0 0 0 / .5)) drop-shadow(0 0 12px color-mix(in oklch, var(--rk2) 28%, transparent));
+}
+.e7rta--champion .e7rta-emblem, .e7rta--warlord .e7rta-emblem, .e7rta--emperor .e7rta-emblem, .e7rta--legend .e7rta-emblem { width: 118px; height: 118px; }
+.e7rta-tierbox { display: flex; flex-direction: column; align-items: center; gap: 3px; margin-top: 4px; text-align: center; }
+.e7rta-idrow { display: flex; align-items: center; gap: 12px; margin-top: 6px; padding-top: 12px; border-top: 1px solid color-mix(in oklch, var(--e7rta-accent) 25%, transparent); }
+.e7rta-avatar { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; object-position: top; border: 1px solid var(--e7rta-line); background: var(--e7rta-bg-2); flex: none; }
+.e7rta-who { min-width: 0; }
+.e7rta-name { font-size: 16px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .e7rta-meta { font-size: 11.5px; color: var(--e7rta-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.e7rta-emblem { grid-column: 3; width: 76px; height: 76px; object-fit: contain; justify-self: center; filter: drop-shadow(0 4px 14px var(--rkglow)); }
-.e7rta-tierbox { grid-column: 1 / -1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; padding-top: 12px; border-top: 1px solid color-mix(in oklch, var(--e7rta-accent) 30%, transparent); }
 .e7rta-tiername {
-	font-family: var(--e7rta-display);
-	font-size: 23px; font-weight: 700; line-height: 1.1; letter-spacing: .15em; text-transform: uppercase;
+	font-size: 24px; font-weight: 900; line-height: 1.05; letter-spacing: .2em; text-transform: uppercase; padding-left: .2em;
 	background-image: var(--rk-text, linear-gradient(180deg, var(--rk1), var(--rk2) 58%, var(--rk3)));
 	background-repeat: no-repeat; background-size: 100% 100%;
 	-webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
-	filter: drop-shadow(0 0 6px var(--rkglow)) drop-shadow(0 0 18px var(--rkglow));
+	filter: drop-shadow(0 0 8px color-mix(in srgb, var(--rkglow) 55%, transparent));
 }
 /* The metal tiers drift a specular along the lettering. The window never leaves the gradient
    (0-100% only — past that, `no-repeat` paints nothing and the glyphs go transparent), and both
@@ -267,25 +386,60 @@ html.e7rta-lock { overflow: hidden !important; }
 	from { background-position: 24% 0; }
 	to { background-position: 76% 0; }
 }
-.e7rta--champion .e7rta-emblem,
-.e7rta--warlord .e7rta-emblem,
-.e7rta--emperor .e7rta-emblem,
-.e7rta--legend .e7rta-emblem {
-	/* glow only — a scale animation on a doubly drop-shadowed element re-renders the filter every
-	   frame, which is not worth the GPU it costs */
-	filter: drop-shadow(0 4px 16px var(--rkglow)) drop-shadow(0 0 28px var(--rkglow));
-}
 @media (prefers-reduced-motion: reduce) {
 	.e7rta-tiername, .e7rta-emblem, .e7rta-box--shimmer, .e7rta-box--shimmer::before { animation: none !important; }
 }
 .e7rta-points { font-size: 12px; color: var(--e7rta-muted); font-variant-numeric: tabular-nums; padding-bottom: 2px; }
 
-/* ---------- summary ---------- */
-.e7rta-stats { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; font-variant-numeric: tabular-nums; }
-.e7rta-stats dt { color: var(--e7rta-faint); font-size: 12px; }
-.e7rta-stats dd { text-align: end; font-weight: 650; font-size: 13px; }
+/* ---------- season card: hero figure, range meter, record trio ---------- */
 .e7rta-pos { color: var(--e7rta-win); }
 .e7rta-neg { color: var(--e7rta-loss); }
+.e7rta-season { display: flex; flex-direction: column; gap: 16px; }
+.e7rta-hero { position: relative; display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px 14px; }
+/* same sans as everything else, proportional figures; the metal tiers paint it in their own metal */
+.e7rta-hero-v {
+	font-size: 50px; font-weight: 800; line-height: .92; letter-spacing: -.035em;
+	background-image: var(--rk-text, linear-gradient(180deg, var(--e7rta-ink), color-mix(in oklch, var(--e7rta-accent) 55%, var(--e7rta-ink))));
+	background-size: 100% 100%; background-repeat: no-repeat;
+	-webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+	filter: drop-shadow(0 0 14px color-mix(in oklch, var(--e7rta-accent) 30%, transparent));
+}
+.e7rta-hero-side { display: flex; flex-direction: column; gap: 2px; padding-bottom: 3px; }
+.e7rta-hero-k { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--e7rta-faint); }
+.e7rta-hero-d { font-size: 12.5px; font-weight: 700; }
+.e7rta-hero-badge {
+	/* in flow (first line of the side column), so it can never sit on top of the labels */
+	order: -1; align-self: flex-start; margin-bottom: 3px; padding: 3px 9px; border-radius: 999px;
+	font-size: 9.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+	color: oklch(0.18 0.03 var(--e7rta-hue)); background: var(--rk-text, var(--e7rta-accent)); background-size: 200% 100%;
+	box-shadow: 0 0 18px var(--rkglow), 0 0 0 1px color-mix(in oklch, var(--rk1) 60%, transparent) inset;
+	animation: e7rta-badge-glow 2.8s ease-in-out infinite;
+}
+@keyframes e7rta-badge-glow { 0%, 100% { box-shadow: 0 0 10px var(--rkglow); } 50% { box-shadow: 0 0 26px var(--rkglow); } }
+
+.e7rta-range-track { position: relative; height: 6px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 70%, transparent); }
+.e7rta-range-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklch, var(--e7rta-accent-2) 55%, transparent), var(--e7rta-accent)); transition: width .7s cubic-bezier(.16, 1, .3, 1); }
+.e7rta-range-mark { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--e7rta-ink); border: 3px solid var(--e7rta-accent); box-shadow: 0 0 12px color-mix(in oklch, var(--e7rta-accent) 70%, transparent); }
+.e7rta-range-ends { display: flex; justify-content: space-between; margin-top: 7px; font-size: 11px; color: var(--e7rta-muted); font-variant-numeric: tabular-nums; }
+
+.e7rta-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--e7rta-line-soft); border-radius: 10px; overflow: hidden; }
+.e7rta-trio-cell { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: color-mix(in oklch, var(--e7rta-bg) 60%, transparent); }
+.e7rta-trio-cell + .e7rta-trio-cell { border-left: 1px solid var(--e7rta-line-soft); }
+.e7rta-trio-cell b { font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+.e7rta-trio-cell span { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--e7rta-faint); }
+
+/* ---------- first vs second pick: a meter list ---------- */
+.e7rta-meters { display: flex; flex-direction: column; gap: 12px; }
+.e7rta-meter { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 12px; outline: none; }
+.e7rta-meter-k { font-size: 12px; color: var(--e7rta-muted); white-space: nowrap; }
+.e7rta-meter-track { position: relative; height: 8px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 65%, transparent); }
+.e7rta-meter-track::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--e7rta-faint); opacity: .7; }
+.e7rta-meter-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: color-mix(in oklch, var(--e7rta-accent) 42%, var(--e7rta-line)); transition: width .7s cubic-bezier(.16, 1, .3, 1); }
+.e7rta-meter--best .e7rta-meter-track i { background: linear-gradient(90deg, color-mix(in oklch, var(--e7rta-accent-2) 70%, var(--e7rta-accent)), var(--e7rta-accent)); box-shadow: 0 0 12px color-mix(in oklch, var(--e7rta-accent) 55%, transparent); }
+.e7rta-meter-v { display: flex; align-items: baseline; gap: 6px; min-width: 92px; justify-content: flex-end; }
+.e7rta-meter-v b { font-size: 15px; font-weight: 750; }
+.e7rta-meter-v em { font-style: normal; font-size: 11px; color: var(--e7rta-faint); font-variant-numeric: tabular-nums; }
+.e7rta-meter:focus-visible { outline: 2px solid var(--e7rta-accent); outline-offset: 4px; border-radius: 6px; }
 
 /* ---------- tags (ghost pills, accent-tinted) ---------- */
 .e7rta-taglist { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -335,22 +489,9 @@ html.e7rta-lock { overflow: hidden !important; }
 }
 .e7rta-box--hot .e7rta-box-k { color: color-mix(in oklch, var(--e7rta-accent) 45%, var(--e7rta-faint)); }
 
-/* the extremes — a 70%+ win rate, a 5+ win streak — also shimmer. One-way only: the glint enters off
-   the right edge, crosses, and leaves the card entirely, then the cycle pauses and repeats. */
+/* the extremes — a 70%+ win rate, a 5+ win streak — breathe a slow glow and become holo cards (foil
+   light + tilt that follow the pointer; see the holo block further down). */
 .e7rta-box--shimmer { animation: e7rta-hot-pulse 6s ease-in-out infinite; }
-.e7rta-box--shimmer::before {
-	content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-	background-image: linear-gradient(115deg, transparent 37%, color-mix(in oklch, var(--e7rta-accent) 55%, transparent) 50%, transparent 63%);
-	background-repeat: no-repeat; background-size: 240% 100%; background-position: -10% 0;
-	animation: e7rta-shimmer 6s ease-in-out infinite;
-}
-/* At -10% the gradient window sits left of the glint (it hasn't entered yet); at 130% it sits past it
-   on the far side, so the glint has fully left the card. Both ends paint nothing — that's the pause. */
-@keyframes e7rta-shimmer {
-	0% { background-position: -10% 0; }
-	32% { background-position: 130% 0; }
-	100% { background-position: 130% 0; }
-}
 @keyframes e7rta-hot-pulse {
 	0%, 100% { box-shadow: 0 0 14px color-mix(in oklch, var(--e7rta-accent) 30%, transparent); }
 	16% { box-shadow: 0 0 34px color-mix(in oklch, var(--e7rta-accent) 58%, transparent); }
@@ -372,10 +513,10 @@ html.e7rta-lock { overflow: hidden !important; }
    own container — that feedback is what makes Chart.js's ResizeObserver redraw on a loop. `will-change`
    also puts each chart on its own layer, so a repaint elsewhere on the card cannot touch the canvas. */
 .e7rta-canvaswrap canvas, .e7rta-scroll-inner canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; will-change: transform; }
-.e7rta-canvaswrap--sm { height: 124px; }
 .e7rta-canvaswrap--sessions { height: 178px; }
-.e7rta-canvaswrap--journey { height: 200px; }
-.e7rta-canvaswrap--fp { height: 150px; }
+/* the journey card soaks up the column's spare height, so the two columns end level */
+.e7rta-card--grow { flex: 1 1 auto; display: flex; flex-direction: column; }
+.e7rta-canvaswrap--journey { height: 300px; flex: 1 1 auto; min-height: 260px; }
 .e7rta-canvaswrap--tall { height: 270px; }
 
 /* ---------- chips ---------- */
@@ -576,6 +717,115 @@ html.e7rta-lock { overflow: hidden !important; }
 .e7rta-hd-iconname { font-size: 11.5px; font-weight: 600; }
 .e7rta-hd-iconmeta { font-size: 10.5px; color: var(--e7rta-faint); font-variant-numeric: tabular-nums; }
 
+/* ---------- standout moments: trophy cards + win rate by hour ---------- */
+.e7rta-hl { padding: 18px 20px 20px; border-top: 1px solid var(--e7rta-line); background: linear-gradient(180deg, color-mix(in oklch, var(--e7rta-accent-2) 5%, transparent), transparent 70%); }
+.e7rta-hl-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; }
+.e7rta-hl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.e7rta-trophy {
+	position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 13px;
+	border: 1px solid var(--e7rta-line-soft); border-radius: 14px;
+	background: radial-gradient(220px 130px at 100% 0%, color-mix(in oklch, var(--e7rta-accent-2) 15%, transparent), transparent 70%), color-mix(in oklch, var(--e7rta-bg) 55%, transparent);
+	transition: transform .2s cubic-bezier(.16, 1, .3, 1), border-color .2s ease-out, box-shadow .2s ease-out;
+	/* `backwards`, not `both`: once the entrance ends, the holo tilt owns the transform */
+	animation: e7rta-comp-in .6s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: calc(180ms + var(--i, 0) * 70ms);
+}
+.e7rta-trophy:not(.e7rta-holo):hover { transform: translateY(-3px); }
+.e7rta-trophy:hover { border-color: color-mix(in oklch, var(--e7rta-accent) 45%, var(--e7rta-line-soft)); box-shadow: 0 14px 30px -16px var(--rkglow); }
+.e7rta-trophy-kick { display: flex; align-items: center; gap: 7px; font-size: 9.5px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--e7rta-muted); }
+.e7rta-trophy-kick::before { content: ""; width: 7px; height: 7px; border-radius: 2px; transform: rotate(45deg); background: linear-gradient(135deg, var(--e7rta-accent), var(--e7rta-accent-2)); box-shadow: 0 0 8px color-mix(in oklch, var(--e7rta-accent-2) 70%, transparent); flex: none; }
+.e7rta-trophy-row { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; min-width: 0; }
+.e7rta-trophy-v { font-size: 29px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+.e7rta-trophy-unit { font-size: 12px; font-weight: 600; color: var(--e7rta-muted); }
+.e7rta-trophy-img { width: 30px; height: 30px; border-radius: 9px; object-fit: cover; object-position: top; align-self: center; border: 1px solid var(--e7rta-line); flex: none; }
+.e7rta-trophy-l { margin-top: 5px; font-size: 12px; font-weight: 650; color: var(--e7rta-ink); }
+.e7rta-trophy-s { font-size: 11px; color: var(--e7rta-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A rare trophy is a foil card: cast in the rank's metal, stamped with a seal in the corner, and it
+   ignites once on entrance (a pop and a single ring of light), then sits still until you touch it. */
+.e7rta-trophy--rare {
+	border-color: color-mix(in oklch, var(--rk2) 42%, var(--e7rta-line-soft)); box-shadow: 0 0 26px -14px var(--rkglow);
+	animation: e7rta-ignite .9s cubic-bezier(.2, 1.4, .35, 1) backwards; animation-delay: calc(260ms + var(--i, 0) * 90ms);
+}
+@keyframes e7rta-ignite {
+	0% { opacity: 0; transform: scale(.86); box-shadow: 0 0 0 0 color-mix(in oklch, var(--rk1) 70%, transparent); }
+	55% { opacity: 1; transform: scale(1.035); box-shadow: 0 0 0 10px color-mix(in oklch, var(--rk2) 35%, transparent); }
+	100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 22px transparent; }
+}
+.e7rta-trophy--rare .e7rta-trophy-v { background-image: var(--rk-text, linear-gradient(180deg, var(--rk1), var(--rk2) 70%)); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 8px var(--rkglow)); }
+/* the seal: a faceted metal diamond pinned to the corner */
+.e7rta-trophy--rare::before {
+	content: ""; position: absolute; top: 11px; right: 12px; width: 13px; height: 13px; transform: rotate(45deg); border-radius: 3px; z-index: 2;
+	background: linear-gradient(135deg, var(--rk1), var(--rk2) 48%, var(--rk3) 52%, var(--rk2));
+	box-shadow: 0 0 0 2px color-mix(in oklch, var(--e7rta-bg) 80%, transparent), 0 0 12px var(--rkglow);
+}
+
+/* ---------- holo: foil light that follows the pointer, plus a 3D tilt (driven by render.js) ---------- */
+.e7rta-holo { transform: perspective(720px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transform-style: preserve-3d; transition: transform .35s cubic-bezier(.16, 1, .3, 1), border-color .2s ease-out, box-shadow .2s ease-out; }
+.e7rta-holo:hover { transition: transform .08s linear, border-color .2s ease-out, box-shadow .2s ease-out; }
+.e7rta-box--shimmer::before, .e7rta-trophy--rare::after, .e7rta-sig::after {
+	content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+	background:
+		radial-gradient(240px circle at var(--mx, 50%) var(--my, -30%), color-mix(in oklch, var(--rk1) 30%, transparent), transparent 62%),
+		linear-gradient(120deg, transparent 22%, color-mix(in oklch, var(--e7rta-accent) 16%, transparent) 38%, color-mix(in oklch, var(--e7rta-accent-2) 18%, transparent) 50%, color-mix(in oklch, var(--rk1) 12%, transparent) 62%, transparent 78%);
+	background-size: 100% 100%, 260% 260%;
+	background-position: 0 0, var(--mx, 50%) var(--my, 50%);
+	mix-blend-mode: screen; opacity: .28; transition: opacity .3s ease-out;
+}
+.e7rta-box--shimmer:hover::before, .e7rta-trophy--rare:hover::after, .e7rta-sig:hover::after { opacity: 1; }
+.e7rta-hl-prime { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--e7rta-line-soft); border-radius: 14px; background: color-mix(in oklch, var(--e7rta-bg) 55%, transparent); }
+.e7rta-canvaswrap--prime { height: 150px; flex: 1 1 auto; min-height: 140px; }
+
+/* a match that extends a 3+ win streak glows and says so */
+.e7rta-match--hot { box-shadow: 0 0 24px -14px var(--e7rta-accent); }
+.e7rta-match-streak {
+	padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .05em; white-space: nowrap;
+	color: oklch(0.17 0.03 var(--e7rta-hue)); background: linear-gradient(90deg, var(--e7rta-accent), var(--e7rta-accent-2));
+	box-shadow: 0 0 12px color-mix(in oklch, var(--e7rta-accent) 40%, transparent);
+}
+
+/* podium cards are holo cards too (the foil layer is shared with the rare trophies above) */
+.e7rta-sig { overflow: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+	.e7rta-trophy, .e7rta-trophy--rare { animation: none !important; }
+	.e7rta-holo { transform: none !important; }
+}
+
+/* ---------- signature heroes podium ---------- */
+.e7rta-h4--split { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.e7rta-h4--split em { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11px; color: var(--e7rta-faint); }
+.e7rta-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.e7rta-sig {
+	position: relative; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center;
+	padding: 14px 16px; border: 1px solid var(--e7rta-line-soft); border-radius: 14px; text-align: left; color: inherit; cursor: pointer;
+	background: radial-gradient(240px 140px at 0% 0%, color-mix(in oklch, var(--e7rta-accent) 12%, transparent), transparent 70%), color-mix(in oklch, var(--e7rta-bg) 60%, transparent);
+	transition: transform .18s cubic-bezier(.16, 1, .3, 1), border-color .18s ease-out, box-shadow .18s ease-out;
+}
+.e7rta-sig:hover, .e7rta-sig:focus-visible { border-color: color-mix(in oklch, var(--e7rta-accent) 50%, var(--e7rta-line-soft)); box-shadow: 0 10px 30px -12px var(--rkglow); outline: none; }
+.e7rta-sig--top { border-color: color-mix(in oklch, var(--rk2) 45%, var(--e7rta-line-soft)); box-shadow: 0 0 34px -14px var(--rkglow), 0 1px 0 rgba(255, 255, 255, .05) inset; }
+.e7rta-sig-rank { position: absolute; top: 10px; right: 12px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--e7rta-faint); }
+.e7rta-sig--top .e7rta-sig-rank { color: transparent; background-image: var(--rk-text, linear-gradient(180deg, var(--rk1), var(--rk2))); -webkit-background-clip: text; background-clip: text; font-size: 13px; }
+.e7rta-sig-face { position: relative; width: 84px; height: 84px; border-radius: 18px; padding: 2px; background: linear-gradient(160deg, color-mix(in oklch, var(--e7rta-accent) 60%, transparent), transparent 60%); }
+.e7rta-sig--top .e7rta-sig-face { background: linear-gradient(160deg, var(--rk1), var(--rk2) 45%, var(--rk3)); box-shadow: 0 0 22px -4px var(--rkglow); }
+.e7rta-sig-img { width: 100%; height: 100%; border-radius: 16px; object-fit: cover; object-position: top; display: block; background: var(--e7rta-bg-2); }
+.e7rta-sig-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.e7rta-sig-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 24px; }
+.e7rta-sig-v { font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: -.03em; margin-top: 2px; }
+.e7rta-sig--top .e7rta-sig-v { color: transparent; background-image: var(--rk-text, linear-gradient(180deg, var(--e7rta-ink), color-mix(in oklch, var(--e7rta-accent) 60%, var(--e7rta-ink)))); -webkit-background-clip: text; background-clip: text; }
+.e7rta-sig-k { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--e7rta-faint); margin-bottom: 4px; }
+.e7rta-sig-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; font-size: 11px; color: var(--e7rta-muted); font-variant-numeric: tabular-nums; }
+
+/* thin segmented win/loss bar: a 2px surface gap between the two fills, rounded ends, no text */
+.e7rta-wl { display: block; width: 100%; height: 6px; }
+.e7rta-wl-in { display: flex; gap: 2px; height: 100%; }
+.e7rta-wl-in i { display: block; min-width: 2px; height: 100%; }
+.e7rta-wl-in i:first-child { border-radius: 4px 0 0 4px; }
+.e7rta-wl-in i:last-child { border-radius: 0 4px 4px 0; }
+.e7rta-wl-in i:only-child { border-radius: 4px; }
+.e7rta-wl-w { background: var(--e7rta-win); }
+.e7rta-wl-l { background: var(--e7rta-loss); }
+.e7rta-gcell { display: grid; grid-template-columns: minmax(64px, 1fr) 2.2em; align-items: center; gap: 10px; min-width: 150px; }
+.e7rta-gcell b { font-weight: 600; text-align: end; }
+
 /* ---------- table ---------- */
 .e7rta-tablewrap { overflow-x: auto; }
 .e7rta-ledger { width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -613,6 +863,11 @@ html.e7rta-lock { overflow: hidden !important; }
 	.e7rta-hdetail { grid-template-columns: minmax(0, 1fr); }
 	.e7rta-hd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.e7rta-sess-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.e7rta-hl-body { grid-template-columns: minmax(0, 1fr); }
+	.e7rta-podium { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+	.e7rta-hl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
 	.e7rta-overlay { padding: 8px; }
@@ -624,4 +879,237 @@ html.e7rta-lock { overflow: hidden !important; }
 	.e7rta-tiername { font-size: 19px; }
 	.e7rta-boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.e7rta-tablist { overflow-x: auto; }
+}
+
+/* ---------- restraint ----------
+   Showiness is reserved for what deserves attention: rare trophies, the season-high badge, win-streak
+   chips, the #1 hero and the tier name. Everything else stays quiet. */
+.e7rta-hero-v { background: none; color: var(--e7rta-ink); -webkit-text-fill-color: currentColor; filter: none; }
+.e7rta-hero-badge { animation: none; box-shadow: 0 0 12px var(--rkglow); }
+.e7rta-box--hot::after, .e7rta-box--shimmer::before { display: none; }
+.e7rta-box--shimmer { animation: none; }
+.e7rta-box--hot { border-color: color-mix(in oklch, var(--e7rta-accent) 45%, var(--e7rta-line-soft)); }
+.e7rta-box--hot .e7rta-box-v { text-shadow: none; }
+.e7rta-trophy { background: color-mix(in oklch, var(--e7rta-bg) 55%, transparent); }
+.e7rta-trophy:not(.e7rta-trophy--rare) .e7rta-trophy-kick::before { box-shadow: none; background: var(--e7rta-faint); }
+.e7rta-trophy:not(.e7rta-trophy--rare):hover { box-shadow: none; }
+.e7rta-match--hot { box-shadow: none; }
+.e7rta-range-mark { box-shadow: none; }
+.e7rta-meter--best .e7rta-meter-track i { background: var(--e7rta-accent); box-shadow: none; }
+.e7rta-sig::after { display: none; }
+.e7rta-sig:not(.e7rta-sig--top):hover { box-shadow: none; }
+.e7rta-hl { background: none; }
+.e7rta-knob-track i { box-shadow: 0 0 0 3px var(--e7rta-accent-soft); }
+.e7rta-tag::before { box-shadow: none !important; }
+.e7rta-tag:hover { box-shadow: none !important; }
+
+/* ---------- layout balance ----------
+   Identity lives in the top bar (it had room), so the banner is just emblem + tier. Tags sit under
+   recent form and playstyle; first vs second pick sits under the journey, and the journey column is
+   the wider one so the chart reads as a chart, not a strip. */
+.e7rta-main { grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); }
+.e7rta-brand .e7rta-avatar { width: 28px; height: 28px; border-radius: 8px; }
+.e7rta-brand .e7rta-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.e7rta-brand .e7rta-name { font-size: 14px; -webkit-line-clamp: 1; }
+.e7rta-brand .e7rta-meta { font-size: 12px; }
+.e7rta-brand #e7rta-identity::before { content: '·'; margin-right: 8px; }
+.e7rta-canvaswrap--journey { height: 280px; min-height: 240px; }
+
+/* ---------- trends (the tag system): one evidence row per trend ---------- */
+.e7rta-taglist { display: flex; flex-direction: column; gap: 1px; flex-wrap: nowrap; }
+.e7rta-trend {
+	--tone: var(--e7rta-accent);
+	display: grid; grid-template-columns: 12px minmax(0, 1fr) 44px auto auto; align-items: center; gap: 8px;
+	width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border: 0; border-radius: 7px;
+	background: transparent; color: var(--e7rta-ink); text-align: left; cursor: default; font-size: 12px;
+}
+.e7rta-trend--good { --tone: var(--e7rta-win); }
+.e7rta-trend--bad { --tone: var(--e7rta-loss); }
+.e7rta-trend:hover, .e7rta-trend:focus-visible { background: color-mix(in oklch, var(--e7rta-ink) 6%, transparent); outline: none; }
+.e7rta-trend-ic { font-size: 8px; text-align: center; color: var(--tone); }
+.e7rta-trend--neutral .e7rta-trend-ic { color: var(--e7rta-faint); }
+.e7rta-trend-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; }
+.e7rta-trend-name > span { overflow: hidden; text-overflow: ellipsis; }
+.e7rta-trend-hero + .e7rta-trend-hero { margin-left: -10px; box-shadow: 0 0 0 2px var(--e7rta-bg); }
+.e7rta-trend-hero { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; object-position: top; flex: none; }
+.e7rta-mk-track { position: relative; display: block; height: 4px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 70%, transparent); }
+.e7rta-mk-gap { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: color-mix(in oklch, var(--tone) 45%, transparent); }
+.e7rta-mk-b { position: absolute; top: 50%; width: 2px; height: 10px; border-radius: 1px; transform: translate(-50%, -50%); background: var(--e7rta-faint); }
+.e7rta-mk-a { position: absolute; top: 50%; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--tone); box-shadow: 0 0 0 2px var(--e7rta-bg); }
+.e7rta-mk-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: color-mix(in oklch, var(--tone) 70%, transparent); }
+.e7rta-trend--neutral .e7rta-mk-fill { background: color-mix(in oklch, var(--e7rta-accent) 55%, transparent); }
+.e7rta-trend-mk--none .e7rta-mk-track { visibility: hidden; }
+.e7rta-trend-fig { display: flex; align-items: baseline; gap: 4px; justify-content: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.e7rta-trend-fig b { font-weight: 700; }
+.e7rta-trend-fig em { font-style: normal; font-size: 10.5px; color: var(--e7rta-faint); }
+.e7rta-trend-conf { min-width: 0; text-align: right; padding: 0; border: 0; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--e7rta-faint); }
+.e7rta-trend-conf--clear { color: var(--e7rta-muted); }
+.e7rta-trend-conf--strong { color: var(--e7rta-ink); border-color: color-mix(in oklch, var(--e7rta-accent) 50%, transparent); }
+.e7rta-tip-ev { display: inline-block; margin-top: 6px; font-size: 11.5px; color: rgb(255 255 255 / .68); }
+
+/* ---------- match history: filter bar, day groups ---------- */
+.e7rta-mfilter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-bottom: 4px; }
+.e7rta-seg--sm button { padding: 4px 10px; font-size: 11.5px; }
+.e7rta-mselect { height: 30px; padding: 0 28px 0 12px; border-radius: 999px; border: 1px solid var(--e7rta-line); background: color-mix(in oklch, var(--e7rta-bg) 70%, transparent); color: var(--e7rta-ink); font: inherit; font-size: 12px; appearance: none;
+	background-image: linear-gradient(45deg, transparent 50%, var(--e7rta-muted) 50%), linear-gradient(135deg, var(--e7rta-muted) 50%, transparent 50%);
+	background-position: calc(100% - 15px) 13px, calc(100% - 10px) 13px; background-size: 5px 5px; background-repeat: no-repeat; }
+.e7rta-mselect option { background: #15151a; color: #eee; }
+.e7rta-mfilter-sum { margin-left: auto; font-size: 12px; color: var(--e7rta-muted); font-variant-numeric: tabular-nums; }
+.e7rta-mfilter-sum b { color: var(--e7rta-ink); }
+.e7rta-mempty { padding: 24px 0; text-align: center; }
+.e7rta-mday { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.e7rta-mday:first-child { margin-top: 0; }
+.e7rta-mday-date { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--e7rta-muted); }
+.e7rta-mday-line { flex: 1; height: 1px; background: var(--e7rta-line-soft); }
+.e7rta-mday-rec { color: var(--e7rta-muted); }
+.e7rta-mday-net { font-weight: 700; min-width: 34px; text-align: right; }
+
+/* ---------- expanded match: hero cards with match-scaled bars ---------- */
+.e7rta-hstat { gap: 8px; }
+.e7rta-hstat-top { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.e7rta-hstat-name { display: flex; align-items: center; gap: 6px; }
+.e7rta-hstat-mvp { font-style: normal; font-size: 8.5px; font-weight: 800; letter-spacing: .08em; padding: 1px 5px; border-radius: 4px; color: oklch(0.18 0.03 var(--e7rta-hue)); background: var(--e7rta-accent); }
+.e7rta-hbars { display: flex; flex-direction: column; gap: 4px; }
+.e7rta-hbar { display: grid; grid-template-columns: 52px minmax(0, 1fr) 54px; align-items: center; gap: 8px; font-size: 10.5px; }
+.e7rta-hbar-k { color: var(--e7rta-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e7rta-hbar-track { position: relative; height: 5px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 60%, transparent); overflow: hidden; }
+.e7rta-hbar-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+.e7rta-hbar--dmg i { background: var(--e7rta-accent); }
+.e7rta-hbar--taken i { background: color-mix(in oklch, var(--e7rta-muted) 70%, transparent); }
+.e7rta-hbar--heal i { background: color-mix(in oklch, var(--e7rta-win) 80%, transparent); }
+.e7rta-hbar-v { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- heroes ledger: sortable headers ---------- */
+.e7rta-ledger th.e7rta-sortable { cursor: pointer; user-select: none; }
+.e7rta-ledger th.e7rta-sortable:hover, .e7rta-ledger th.e7rta-sorted { color: var(--e7rta-ink); }
+.e7rta-ledger th.e7rta-sortable:focus-visible { outline: 2px solid var(--e7rta-accent); outline-offset: -2px; }
+.e7rta-ledger th i { font-style: normal; }
+
+/* ---------- sessions: hero chips ---------- */
+.e7rta-hchips { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.e7rta-hchip { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--e7rta-line-soft); border-radius: 10px; background: color-mix(in oklch, var(--e7rta-bg) 55%, transparent); }
+.e7rta-hchip-img { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; object-position: top; }
+.e7rta-hchip-t { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.e7rta-hchip-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e7rta-hchip-rec { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------- expanded match v2: header band, draft order, tale of the tape ---------- */
+.e7rta-mdetail { gap: 16px; }
+.e7rta-mhdr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--e7rta-line-soft); }
+.e7rta-mhdr-res { display: flex; align-items: baseline; gap: 10px; }
+.e7rta-mhdr-word { font-size: 20px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; }
+.e7rta-match--win .e7rta-mhdr-word { color: var(--e7rta-win); }
+.e7rta-match--loss .e7rta-mhdr-word { color: var(--e7rta-loss); }
+.e7rta-mhdr-delta { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.e7rta-mhdr-mid { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.e7rta-mhdr-score { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.e7rta-mhdr-when { font-size: 11px; color: var(--e7rta-faint); text-align: right; }
+.e7rta-mbody { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); }
+.e7rta-mmid { align-self: start; padding: 0 4px; gap: 18px; }
+.e7rta-draft { display: flex; flex-direction: column; gap: 8px; }
+.e7rta-draft-line { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.e7rta-draft-pre { display: flex; gap: 3px; }
+.e7rta-draft-sep { width: 1px; height: 26px; margin: 0 4px; background: var(--e7rta-line); }
+.e7rta-dpick { position: relative; display: inline-flex; border-radius: 50%; padding: 2px; }
+.e7rta-dpick--me { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--e7rta-accent) 70%, transparent); }
+.e7rta-dpick--foe { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--e7rta-loss) 55%, transparent); }
+.e7rta-dpick-img { width: 25px; height: 25px; border-radius: 50%; object-fit: cover; object-position: top; display: block; }
+.e7rta-dpick--pre { padding: 1px; box-shadow: none; }
+.e7rta-dpick--pre .e7rta-dpick-img { width: 22px; height: 22px; filter: grayscale(.8) brightness(.7); }
+.e7rta-dpick-n { position: absolute; right: -3px; bottom: -3px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; font-style: normal; font-size: 8.5px; font-weight: 800; line-height: 14px; text-align: center; color: var(--e7rta-ink); background: var(--e7rta-bg-2); border: 1px solid var(--e7rta-line); }
+.e7rta-dpick--lock::after { content: ""; position: absolute; left: -2px; top: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--e7rta-accent); box-shadow: 0 0 0 2px var(--e7rta-bg-2); }
+.e7rta-dpick--ban .e7rta-dpick-img { filter: grayscale(1) brightness(.5); }
+.e7rta-dpick--ban::before { content: ""; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; background: var(--e7rta-loss); transform: rotate(-35deg); z-index: 1; border-radius: 1px; }
+.e7rta-tape { display: flex; flex-direction: column; gap: 6px; }
+.e7rta-tape-row { display: grid; grid-template-columns: 50px minmax(0, 1fr) 82px minmax(0, 1fr) 50px; align-items: center; gap: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.e7rta-tape-k { text-align: center; color: var(--e7rta-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e7rta-tape-v { color: var(--e7rta-muted); }
+.e7rta-tape-row > .e7rta-tape-v:first-child { text-align: right; }
+.e7rta-tape-v--lead { color: var(--e7rta-ink); font-weight: 700; }
+.e7rta-tape-bar { position: relative; height: 6px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 55%, transparent); overflow: hidden; }
+.e7rta-tape-bar i { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+.e7rta-tape-bar--me i { right: 0; background: var(--e7rta-accent); }
+.e7rta-tape-bar--foe i { left: 0; background: color-mix(in oklch, var(--e7rta-loss) 80%, transparent); }
+
+/* ---------- hero profile ---------- */
+.e7rta-hp { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px; border-left-width: 1px; }
+.e7rta-hp-head { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.e7rta-hp-img { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; object-position: top; border: 1px solid var(--e7rta-line); display: block; }
+.e7rta-hp-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 340px; }
+.e7rta-hp-name { font-size: 17px; font-weight: 750; }
+.e7rta-hp-role { font-size: 11px; color: var(--e7rta-muted); text-transform: capitalize; }
+.e7rta-hp-figs { display: flex; gap: 22px; }
+.e7rta-hp-fig { display: flex; flex-direction: column; align-items: flex-end; }
+.e7rta-hp-fig b { font-size: 18px; font-weight: 750; letter-spacing: -.01em; }
+.e7rta-hp-fig--lead b { font-size: 26px; }
+.e7rta-hp-fig span { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--e7rta-faint); }
+.e7rta-hp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.e7rta-hp-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.e7rta-hp-pips { display: flex; gap: 3px; }
+.e7rta-hp-pips .e7rta-pip { flex: 1 1 0; max-width: 34px; height: 8px; border-radius: 2px; }
+.e7rta-hp-note { font-size: 11.5px; color: var(--e7rta-muted); font-variant-numeric: tabular-nums; }
+.e7rta-hp-stat { display: grid; grid-template-columns: 96px minmax(0, 1fr) 62px 52px; align-items: center; gap: 10px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.e7rta-hp-stat-k { color: var(--e7rta-muted); }
+.e7rta-hp-stat-track { position: relative; height: 5px; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-line) 55%, transparent); overflow: hidden; }
+.e7rta-hp-stat-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: color-mix(in oklch, var(--e7rta-accent) 75%, transparent); }
+.e7rta-hp-stat-v { text-align: right; }
+.e7rta-hp-stat-rank { text-align: right; color: var(--e7rta-faint); font-size: 10.5px; }
+.e7rta-hp-stat-rank--top { color: var(--e7rta-accent); font-weight: 700; }
+.e7rta-hp-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.e7rta-hp-slot { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 4px; border-radius: 8px; border: 1px solid var(--e7rta-line-soft); background: color-mix(in oklch, var(--e7rta-accent) calc(var(--a, 0) * 28%), transparent); }
+.e7rta-hp-slot--none { opacity: .45; }
+.e7rta-hp-slot-n { font-size: 9.5px; color: var(--e7rta-faint); text-transform: uppercase; letter-spacing: .08em; }
+.e7rta-hp-slot b { font-size: 13px; }
+.e7rta-hp-slot-g { font-size: 9.5px; color: var(--e7rta-muted); }
+.e7rta-meters--sm { gap: 8px; margin-top: 4px; }
+.e7rta-hp-partner { display: grid; grid-template-columns: 24px minmax(0, 1fr) 70px auto; align-items: center; gap: 9px; font-size: 11.5px; }
+.e7rta-hp-partner-img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; object-position: top; }
+.e7rta-hp-partner-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.e7rta-hp-partner-rec { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.e7rta-hp-build { display: flex; flex-wrap: wrap; gap: 6px; }
+.e7rta-hp-gear { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 4px; border-radius: 999px; border: 1px solid var(--e7rta-line-soft); font-size: 11px; }
+.e7rta-hp-gear-img { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; }
+.e7rta-hp-gear em { font-style: normal; color: var(--e7rta-faint); }
+
+/* ---------- sessions v2: picker, story, game cards ---------- */
+.e7rta-canvaswrap--sessions { height: 130px; }
+.e7rta-story { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; padding: 16px; border: 1px solid var(--e7rta-line-soft); border-radius: 14px; background: color-mix(in oklch, var(--e7rta-bg) 45%, transparent); }
+.e7rta-story-sum { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.e7rta-story-k { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--e7rta-muted); }
+.e7rta-story-big { display: flex; align-items: baseline; gap: 10px; }
+.e7rta-story-big b { font-size: 40px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.e7rta-story-big span { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: var(--e7rta-faint); }
+.e7rta-story-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.e7rta-story-facts div { display: flex; flex-direction: column; }
+.e7rta-story-facts span { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--e7rta-faint); }
+.e7rta-story-facts b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.e7rta-story-heroes { display: flex; flex-direction: column; gap: 5px; }
+.e7rta-story-hero { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 11.5px; }
+.e7rta-story-hero-img { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; object-position: top; }
+.e7rta-story-hero-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e7rta-story-hero b { font-variant-numeric: tabular-nums; }
+.e7rta-story-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.e7rta-canvaswrap--sess { height: 170px; }
+.e7rta-gcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.e7rta-gcard { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--e7rta-line-soft); border-top-width: 2px; background: color-mix(in oklch, var(--e7rta-bg) 55%, transparent); color: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease-out, transform .15s ease-out; }
+.e7rta-gcard:hover, .e7rta-gcard:focus-visible { transform: translateY(-2px); border-color: color-mix(in oklch, var(--e7rta-accent) 45%, var(--e7rta-line-soft)); outline: none; }
+.e7rta-gcard--win { border-top-color: var(--e7rta-win); }
+.e7rta-gcard--loss { border-top-color: var(--e7rta-loss); }
+.e7rta-gcard-top { display: flex; align-items: baseline; justify-content: space-between; }
+.e7rta-gcard-n { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--e7rta-faint); }
+.e7rta-gcard-d { font-size: 15px; font-variant-numeric: tabular-nums; }
+.e7rta-gcard--win .e7rta-gcard-d { color: var(--e7rta-win); }
+.e7rta-gcard--loss .e7rta-gcard-d { color: var(--e7rta-loss); }
+.e7rta-gcard-team { display: flex; gap: 3px; }
+.e7rta-gcard-img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: top; border: 1px solid var(--e7rta-line-soft); }
+.e7rta-gcard-img--mvp { border-color: var(--e7rta-accent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--e7rta-accent) 40%, transparent); }
+.e7rta-gcard-meta { font-size: 10.5px; color: var(--e7rta-faint); font-variant-numeric: tabular-nums; }
+.e7rta-canvaswrap--warmup { height: 130px; }
+@media (max-width: 1180px) {
+	.e7rta-story { grid-template-columns: minmax(0, 1fr); }
+	.e7rta-hp-grid { grid-template-columns: minmax(0, 1fr); }
+	.e7rta-hp-head { grid-template-columns: 64px minmax(0, 1fr); }
+	.e7rta-hp-figs { grid-column: 1 / -1; justify-content: flex-start; }
+	.e7rta-mhdr { grid-template-columns: minmax(0, 1fr); }
+	.e7rta-mhdr-when { text-align: left; }
 }

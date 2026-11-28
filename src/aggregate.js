@@ -357,30 +357,46 @@
 		};
 	}
 
-	/** Behaviour-first tags. Every threshold is a delta from the player's own win rate (`W`), so a rule
-	    only fires when *this* player genuinely deviates — that is what makes a tag feel specific.
-	    Each carries a category (for the fair-spread cap), an impact (how far past the threshold, used to
-	    rank) and a key+params pair that the render layer resolves in the active language. */
+	/* ---------- tags: real trends with real markers ----------
+	   A win-rate tag compares a slice of games against the REST of the games (never against an average
+	   that already contains the slice) with a two-proportion z-test. It only fires when the gap is at
+	   least 5 points AND z >= 1.64 (~90% one-sided); the confidence word follows z (likely / clear /
+	   strong). Style tags (lineup churn, match length, opening turn...) describe a measured habit, so
+	   they carry the measured value and sample size instead. Every tag carries a `marker` — the numbers
+	   it stands on — so the UI shows the evidence rather than asserting it. Keys and params are
+	   unchanged, so the existing label/detail strings still resolve. */
+	function zTest(w1, n1, w2, n2) {
+		if (!n1 || !n2) return 0;
+		var p = (w1 + w2) / (n1 + n2), se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
+		return se ? (w1 / n1 - w2 / n2) / se : 0;
+	}
+	function confOf(z) { z = Math.abs(z); return z >= 2.58 ? 'strong' : z >= 1.96 ? 'clear' : z >= 1.64 ? 'likely' : null; }
 	function buildTags(ctx) {
 		var records = ctx.records, summary = ctx.summary, heroes = ctx.heroes, byBucket = ctx.byBucket,
 			play = ctx.playstyle, sessions = ctx.sessions || [];
-		var W = summary.winRate;
-
+		var W = summary.winRate, N = records.length, totalW = summary.wins;
 		var tags = [];
-		var add = function (id, category, tone, impact, params) {
-			tags.push({ key: id, category: category, tone: tone, impact: clamp01(impact), params: params || {} });
+		var add = function (id, category, tone, impact, params, marker) {
+			tags.push({ key: id, category: category, tone: tone, impact: clamp01(impact), params: params || {}, marker: marker || null });
 		};
+		/* slice-vs-rest; null unless it is a real, meaningful gap */
+		var cmp = function (w1, n1, w2, n2, minN, ka, kb) {
+			if (n1 < minN || n2 < minN) return null;
+			var a = pct(w1, n1), b = pct(w2, n2), z = zTest(w1, n1, w2, n2), c = confOf(z);
+			if (!c || Math.abs(a - b) < 5) return null;
+			return { kind: 'versus', unit: '%', a: { k: ka, v: a, n: n1 }, b: { k: kb, v: b, n: n2 }, conf: c, z: round(z, 2), up: a > b, gap: round(a - b, 1) };
+		};
+		var vsRest = function (w1, n1, minN, ka, kb) { return cmp(w1, n1, totalW - w1, N - n1, minN, ka, kb); };
+		var trait = function (v, n, unit, k) { return { kind: 'value', a: { k: k || 'tagm.you', v: v, n: n }, unit: unit || '%', conf: n >= 40 ? 'clear' : 'likely' }; };
+		var strength = function (m) { return clamp01((Math.abs(m.z) - 1.64) / 2); };
 
 		/* ---------- precomputes ---------- */
-		var pairs = {}, elems = {};
+		var pairs = {}, elemGames = {};
 		records.forEach(function (b) {
-			var codes = b.playedCodes || [];
+			var codes = b.playedCodes || [], seen = {};
 			for (var i = 0; i < codes.length; i++) {
 				var el = heroOf(codes[i]).element;
-				if (el) {
-					var e = elems[el] || (elems[el] = { games: 0, wins: 0 });
-					e.games++; if (b.win) e.wins++;
-				}
+				if (el && !seen[el]) { seen[el] = 1; var e = elemGames[el] || (elemGames[el] = { games: 0, wins: 0 }); e.games++; if (b.win) e.wins++; }
 				for (var j = i + 1; j < codes.length; j++) {
 					var k = codes[i] < codes[j] ? codes[i] + '|' + codes[j] : codes[j] + '|' + codes[i];
 					var p = pairs[k] || (pairs[k] = { a: codes[i], b: codes[j], games: 0, wins: 0 });
@@ -388,8 +404,6 @@
 				}
 			}
 		});
-
-		// vengeance prebans: after a loss, did you preban one of their MVPs in the next draft?
 		var chances = 0, grudges = 0;
 		for (var i = 1; i < records.length; i++) {
 			if (records[i - 1].win) continue;
@@ -400,120 +414,100 @@
 			var pre = records[i].prebanRows || [];
 			for (var j = 0; j < pre.length; j++) if (pre[j].code === mvp) { grudges++; break; }
 		}
-
-		// session shape: halves, median length, and what happens after a three-loss run
 		var lengths = [], firstG = 0, firstW = 0, lastG = 0, lastW = 0, runs = 0, wentOn = 0, bailed = 0;
 		sessions.forEach(function (s) {
 			var g = s.games, n = g.length, i;
 			lengths.push(n);
 			if (n >= 12) {
 				var half = Math.floor(n / 2);
-				for (i = 0; i < n; i++) {
-					if (i < half) { firstG++; if (g[i].win) firstW++; }
-					else { lastG++; if (g[i].win) lastW++; }
-				}
+				for (i = 0; i < n; i++) { if (i < half) { firstG++; if (g[i].win) firstW++; } else { lastG++; if (g[i].win) lastW++; } }
 			}
 			var run = 0;
 			for (i = 0; i < n; i++) {
-				if (!g[i].win) {
-					run++;
-					if (run === 3) { runs++; if (n - 1 - i >= 3) wentOn++; else bailed++; }
-				} else run = 0;
+				if (!g[i].win) { run++; if (run === 3) { runs++; if (n - 1 - i >= 3) wentOn++; else bailed++; } } else run = 0;
 			}
 		});
 		lengths.sort(function (a, b) { return a - b; });
 		var median = lengths.length ? lengths[Math.floor(lengths.length / 2)] : 0;
-		var halfDiff = (firstG && lastG) ? round(pct(lastW, lastG) - pct(firstW, firstG), 1) : 0;
+
+		/* ---------- trend: recent form vs everything before ---------- */
+		if (N >= 40) {
+			var recent = records.slice(-20), rw = recent.filter(function (b) { return b.win; }).length;
+			var mm = vsRest(rw, 20, 20, 'tagm.recent', 'tagm.before');
+			if (mm) add(mm.up ? 'HEATING UP' : 'COOLING OFF', 'trend', mm.up ? 'good' : 'bad', strength(mm), { pct: mm.a.v, before: mm.b.v, n: 20 }, mm);
+		}
 
 		/* ---------- playstyle ---------- */
 		if (play.flex.n >= 12) {
-			if (play.flex.value >= 60) add('FLEX', 'playstyle', 'good', (play.flex.value - 60) / 40, { pct: play.flex.value, n: play.flex.n });
-			else if (play.flex.value <= 25) add('SPAMMER', 'playstyle', W <= 50 ? 'bad' : 'neutral', (25 - play.flex.value) / 25, { pct: play.flex.value, n: play.flex.n });
+			if (play.flex.value >= 60) add('FLEX', 'playstyle', 'good', (play.flex.value - 60) / 40, { pct: play.flex.value, n: play.flex.n }, trait(play.flex.value, play.flex.n, '%', 'tagm.fresh'));
+			else if (play.flex.value <= 25) add('SPAMMER', 'playstyle', W <= 50 ? 'bad' : 'neutral', (25 - play.flex.value) / 25, { pct: play.flex.value, n: play.flex.n }, trait(play.flex.value, play.flex.n, '%', 'tagm.fresh'));
 		}
 		if (play.tempo.n >= 15) {
-			if (play.tempo.value >= 62) add('CLEAVE', 'playstyle', 'good', (play.tempo.value - 62) / 38, { turns: play.tempo.avgTurns, n: play.tempo.n });
-			else if (play.tempo.value <= 40) add('CONTROL', 'playstyle', 'neutral', (40 - play.tempo.value) / 40, { turns: play.tempo.avgTurns, n: play.tempo.n });
+			if (play.tempo.value >= 62) add('CLEAVE', 'playstyle', 'good', (play.tempo.value - 62) / 38, { turns: play.tempo.avgTurns, n: play.tempo.n }, trait(play.tempo.avgTurns, play.tempo.n, 'turns', 'tagm.avgTurns'));
+			else if (play.tempo.value <= 40) add('CONTROL', 'playstyle', 'neutral', (40 - play.tempo.value) / 40, { turns: play.tempo.avgTurns, n: play.tempo.n }, trait(play.tempo.avgTurns, play.tempo.n, 'turns', 'tagm.avgTurns'));
 		}
 		if (play.initiative.n >= 12) {
-			if (play.initiative.value >= 60) add('RACIST', 'playstyle', 'good', (play.initiative.value - 60) / 40, { pct: play.initiative.value, n: play.initiative.n });
-			else if (play.initiative.value <= 40) add('OUTSPED', 'playstyle', 'neutral', (40 - play.initiative.value) / 40, { pct: play.initiative.value, n: play.initiative.n });
+			if (play.initiative.value >= 60) add('RACIST', 'playstyle', 'good', (play.initiative.value - 60) / 40, { pct: play.initiative.value, n: play.initiative.n }, trait(play.initiative.value, play.initiative.n, '%', 'tagm.firstTurn'));
+			else if (play.initiative.value <= 40) add('OUTSPED', 'playstyle', 'neutral', (40 - play.initiative.value) / 40, { pct: play.initiative.value, n: play.initiative.n }, trait(play.initiative.value, play.initiative.n, '%', 'tagm.firstTurn'));
 		}
 		var fpMe = records.filter(function (b) { return b.fp === 'me'; });
-		var fpFoe = records.filter(function (b) { return b.fp === 'opp'; });
-		if (fpMe.length >= 8 && fpFoe.length >= 8) {
-			var meRate = pct(fpMe.filter(function (b) { return b.win; }).length, fpMe.length);
-			var opRate = pct(fpFoe.filter(function (b) { return b.win; }).length, fpFoe.length);
-			if (meRate - opRate >= 5) add('DRAFT KING', 'playstyle', 'good', (meRate - opRate - 5) / 20, { me: meRate, op: opRate });
-			else if (opRate - meRate >= 5) add('COUNTER PICK', 'playstyle', 'good', (opRate - meRate - 5) / 20, { me: meRate, op: opRate });
-		}
+		var fpW = fpMe.filter(function (b) { return b.win; }).length;
+		var fm = vsRest(fpW, fpMe.length, 8, 'tagm.fp', 'tagm.sp');
+		if (fm) add(fm.up ? 'DRAFT KING' : 'COUNTER PICK', 'playstyle', 'good', strength(fm), { me: fm.a.v, op: fm.b.v }, fm);
 		if (chances >= 8) {
 			var grudge = pct(grudges, chances);
-			if (grudge >= 25) add('VETO', 'playstyle', 'neutral', (grudge - 25) / 50, { pct: grudge, n: chances });
+			if (grudge >= 25) add('VETO', 'playstyle', 'neutral', (grudge - 25) / 50, { pct: grudge, n: chances }, trait(grudge, chances, '%', 'tagm.grudge'));
 		}
 
 		/* ---------- session ---------- */
-		var opening = byBucket[0].battles + byBucket[1].battles;
-		var openRate = pct(byBucket[0].wins + byBucket[1].wins, opening);
-		if (opening >= 12) {
-			if (openRate <= W - 6) add('COLD START', 'session', 'bad', (W - 6 - openRate) / 14, { open: openRate, overall: W, diff: round(W - openRate, 1) });
-			else if (openRate >= W + 6) add('HOT START', 'session', 'good', (openRate - W - 6) / 14, { open: openRate, overall: W, diff: round(openRate - W, 1) });
-		}
-		if (firstG >= 20 && lastG >= 20) {
-			if (halfDiff <= -8) add('BURNOUT', 'session', 'bad', (-halfDiff - 8) / 20, { diff: Math.abs(halfDiff), n: firstG + lastG });
-			else if (halfDiff >= 8) add('LATE GAME', 'session', 'good', (halfDiff - 8) / 20, { diff: halfDiff, n: firstG + lastG });
-		}
+		var openN = byBucket[0].battles + byBucket[1].battles, openW = byBucket[0].wins + byBucket[1].wins;
+		var om = vsRest(openW, openN, 12, 'tagm.opening', 'tagm.later');
+		if (om) add(om.up ? 'HOT START' : 'COLD START', 'session', om.up ? 'good' : 'bad', strength(om), { open: om.a.v, overall: W, diff: Math.abs(om.gap) }, om);
+		var hm = cmp(lastW, lastG, firstW, firstG, 20, 'tagm.late', 'tagm.early');
+		if (hm) add(hm.up ? 'LATE GAME' : 'BURNOUT', 'session', hm.up ? 'good' : 'bad', strength(hm), { diff: Math.abs(hm.gap), n: firstG + lastG }, hm);
 		var deep = byBucket[byBucket.length - 1];
-		if (deep.battles >= 8 && deep.winRate >= W + 6) add('STAMINA', 'session', 'good', (deep.winRate - W - 6) / 14, { pct: deep.winRate, n: deep.battles });
+		var dm = vsRest(deep.wins, deep.battles, 8, 'tagm.deep', 'tagm.earlier');
+		if (dm && dm.up) add('STAMINA', 'session', 'good', strength(dm), { pct: dm.a.v, n: deep.battles }, dm);
 		if (sessions.length >= 4) {
-			if (median <= 8) add('QUICK SET', 'session', 'neutral', (8 - median) / 8, { n: median });
-			else if (median >= 20) add('ALL NIGHTER', 'session', 'neutral', (median - 20) / 20, { n: median });
+			if (median <= 8) add('QUICK SET', 'session', 'neutral', (8 - median) / 8, { n: median }, trait(median, sessions.length, 'games', 'tagm.median'));
+			else if (median >= 20) add('ALL NIGHTER', 'session', 'neutral', (median - 20) / 20, { n: median }, trait(median, sessions.length, 'games', 'tagm.median'));
 		}
 		if (runs >= 4) {
 			var on = pct(wentOn, runs), off = pct(bailed, runs);
-			if (on >= 60) add('RAGEBAITED', 'session', 'bad', (on - 60) / 40, { pct: on, n: runs });
-			else if (off >= 60) add('STOP LOSS', 'session', 'good', (off - 60) / 40, { pct: off, n: runs });
+			if (on >= 60) add('RAGEBAITED', 'session', 'bad', (on - 60) / 40, { pct: on, n: runs }, trait(on, runs, '%', 'tagm.played'));
+			else if (off >= 60) add('STOP LOSS', 'session', 'good', (off - 60) / 40, { pct: off, n: runs }, trait(off, runs, '%', 'tagm.stopped'));
 		}
 
-		/* ---------- heroes ---------- */
-		var q = heroes.filter(function (h) { return h.games >= 8; });
-		if (q.length) {
-			var best = q.slice().sort(function (a, b) { return b.winRate - a.winRate; })[0];
-			if (best.winRate >= W + 8) add('SIGNATURE', 'heroes', 'good', (best.winRate - W - 8) / 20, { hero: best.name, pct: best.winRate, games: best.games, diff: round(best.winRate - W, 1), heroes: [{ code: best.code, name: best.name }] });
-			var worst = q.slice().sort(function (a, b) { return a.winRate - b.winRate; })[0];
-			if (worst.winRate <= W - 8 && worst.code !== best.code) add('BAIT PICK', 'heroes', 'bad', (W - 8 - worst.winRate) / 20, { hero: worst.name, pct: worst.winRate, games: worst.games, diff: round(W - worst.winRate, 1), heroes: [{ code: worst.code, name: worst.name }] });
-		}
+		/* ---------- heroes: with the hero vs without it ---------- */
+		var tested = heroes.filter(function (h) { return h.games >= 8 && N - h.games >= 8; }).map(function (h) {
+			return { h: h, m: vsRest(h.wins, h.games, 8, 'tagm.with', 'tagm.without') };
+		}).filter(function (x) { return x.m; });
+		var ups = tested.filter(function (x) { return x.m.up; }).sort(function (a, b) { return b.m.z - a.m.z; });
+		var downs = tested.filter(function (x) { return !x.m.up; }).sort(function (a, b) { return a.m.z - b.m.z; });
+		if (ups.length) { var bh = ups[0]; add('SIGNATURE', 'heroes', 'good', strength(bh.m), { hero: bh.h.name, pct: bh.m.a.v, games: bh.h.games, diff: bh.m.gap, heroes: [{ code: bh.h.code, name: bh.h.name }] }, bh.m); }
+		if (downs.length) { var wh = downs[0]; add('BAIT PICK', 'heroes', 'bad', strength(wh.m), { hero: wh.h.name, pct: wh.m.a.v, games: wh.h.games, diff: Math.abs(wh.m.gap), heroes: [{ code: wh.h.code, name: wh.h.name }] }, wh.m); }
 		var mvpQ = heroes.filter(function (h) { return h.games >= 10; }).sort(function (a, b) { return b.mvpRate - a.mvpRate; });
-		if (mvpQ.length && mvpQ[0].mvpRate >= 25) add('CARRY', 'heroes', 'good', (mvpQ[0].mvpRate - 25) / 40, { hero: mvpQ[0].name, pct: mvpQ[0].mvpRate, games: mvpQ[0].games, heroes: [{ code: mvpQ[0].code, name: mvpQ[0].name }] });
-
+		if (mvpQ.length && mvpQ[0].mvpRate >= 25) add('CARRY', 'heroes', 'good', (mvpQ[0].mvpRate - 25) / 40, { hero: mvpQ[0].name, pct: mvpQ[0].mvpRate, games: mvpQ[0].games, heroes: [{ code: mvpQ[0].code, name: mvpQ[0].name }] }, trait(mvpQ[0].mvpRate, mvpQ[0].games, '%', 'tagm.mvp'));
 		var bestPair = null;
 		Object.keys(pairs).forEach(function (k) {
-			var p = pairs[k];
-			if (p.games < 6) return;
-			if (!bestPair || pct(p.wins, p.games) > pct(bestPair.wins, bestPair.games)) bestPair = p;
+			var p = pairs[k], m = vsRest(p.wins, p.games, 6, 'tagm.together', 'tagm.without');
+			if (m && m.up && (!bestPair || m.z > bestPair.m.z)) bestPair = { p: p, m: m };
 		});
 		if (bestPair) {
-			var pr = pct(bestPair.wins, bestPair.games);
-			if (pr >= W + 12) add('SYNERGY', 'heroes', 'good', (pr - W - 12) / 25, { a: heroOf(bestPair.a).name, b: heroOf(bestPair.b).name, pct: pr, games: bestPair.games, heroes: [{ code: bestPair.a, name: heroOf(bestPair.a).name }, { code: bestPair.b, name: heroOf(bestPair.b).name }] });
+			var pa = heroOf(bestPair.p.a).name, pb = heroOf(bestPair.p.b).name;
+			add('SYNERGY', 'heroes', 'good', strength(bestPair.m), { a: pa, b: pb, pct: bestPair.m.a.v, games: bestPair.p.games, heroes: [{ code: bestPair.p.a, name: pa }, { code: bestPair.p.b, name: pb }] }, bestPair.m);
 		}
-
-		var bestEl = null, worstEl = null;
-		Object.keys(elems).forEach(function (k) {
-			var e = elems[k];
-			if (e.games < 15) return;
-			if (!bestEl || pct(e.wins, e.games) > pct(bestEl.e.wins, bestEl.e.games)) bestEl = { k: k, e: e };
-			if (!worstEl || pct(e.wins, e.games) < pct(worstEl.e.wins, worstEl.e.games)) worstEl = { k: k, e: e };
+		var bestEl = null;
+		Object.keys(elemGames).forEach(function (k) {
+			var e = elemGames[k], m = vsRest(e.wins, e.games, 15, 'tagm.with', 'tagm.without');
+			if (m && (!bestEl || Math.abs(m.z) > Math.abs(bestEl.m.z))) bestEl = { k: k, m: m };
 		});
-		if (bestEl && worstEl && bestEl.k !== worstEl.k) {
-			var elUp = pct(bestEl.e.wins, bestEl.e.games), elDown = pct(worstEl.e.wins, worstEl.e.games);
-			if (elUp >= W + 8) add('ELEMENT EDGE', 'heroes', 'good', (elUp - W - 8) / 20, { elem: bestEl.k, pct: elUp, n: bestEl.e.games, diff: round(elUp - W, 1) });
-			else if (elDown <= W - 8) add('ELEMENT EDGE', 'heroes', 'bad', (W - 8 - elDown) / 20, { elem: worstEl.k, pct: elDown, n: worstEl.e.games, diff: round(elDown - W, 1) });
-		}
-
+		if (bestEl) add('ELEMENT EDGE', 'heroes', bestEl.m.up ? 'good' : 'bad', strength(bestEl.m), { elem: bestEl.k, pct: bestEl.m.a.v, n: bestEl.m.a.n, diff: bestEl.m.gap }, bestEl.m);
 		var fpCount = {};
 		records.forEach(function (b) { if (b.fpCode) fpCount[b.fpCode] = (fpCount[b.fpCode] || 0) + 1; });
 		var topFp = null;
 		Object.keys(fpCount).forEach(function (k) { if (!topFp || fpCount[k] > fpCount[topFp]) topFp = k; });
-		if (topFp && fpCount[topFp] >= 6) add('OPENING PICK', 'heroes', 'neutral', 0.3, { hero: heroOf(topFp).name, games: fpCount[topFp], heroes: [{ code: topFp, name: heroOf(topFp).name }] });
+		if (topFp && fpCount[topFp] >= 6) add('OPENING PICK', 'heroes', 'neutral', 0.3, { hero: heroOf(topFp).name, games: fpCount[topFp], heroes: [{ code: topFp, name: heroOf(topFp).name }] }, trait(pct(fpCount[topFp], fpMe.length || 1), fpCount[topFp], '%', 'tagm.firstPicked'));
 
 		var order = { good: 0, neutral: 1, bad: 2 };
 		return tags.sort(function (a, b) { return (order[a.tone] - order[b.tone]) || (b.impact - a.impact); });

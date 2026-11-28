@@ -16,6 +16,7 @@
 		<div id="app"></div>
 		<script src="../vendor/chart.umd.js"></script>
 		<script src="../src/heroes.js"></script>
+		<script src="../src/zodiac.js"></script>
 		<script src="../src/artifacts.js"></script>
 		<script src="../src/i18n.js"></script>
 		<script src="../src/aggregate.js"></script>
@@ -28,6 +29,9 @@
 				.then(function (cache) {
 					try {
 						var data = window.E7Aggregate.build(cache.battles, { gapMinutes: 60 });
+						/* ?tier=legend previews any rank theme against the same data */
+						var tier = new URLSearchParams(location.search).get('tier');
+						if (tier) data.meta.forceRank = tier;
 						window.__built = data.views.map(function (v) {
 							return { key: v.key, battles: v.summary.battles, sessions: v.sessions.length, heroes: v.heroes.length, tags: v.tags.length, first: v.summary.firstScore, last: v.summary.lastScore };
 						});
