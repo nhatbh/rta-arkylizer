@@ -1,2 +1,5 @@
 # packaged extension builds
 dist/
+
+# local harness fixtures (real battle data)
+battles_*.json

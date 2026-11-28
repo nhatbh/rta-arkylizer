@@ -46,6 +46,8 @@
 		ROOT.classList.add('e7rta--' + (THEME_KEYS.indexOf(tierKey) >= 0 ? tierKey : 'unranked'));
 		// chart colours are read from CSS vars, so re-read them for the new theme
 		setupChartDefaults();
+		// the sky (nebula shader + starfield) is tinted from the same vars: repaint once the theme has laid out
+		raf(paintSky);
 	}
 
 	/* ---------- tooltip ---------- */
@@ -140,7 +142,7 @@
 	var resizeTimer = null;
 	window.addEventListener('resize', function () {
 		clearTimeout(resizeTimer);
-		resizeTimer = setTimeout(function () { for (var k in CHARTS) sizeChart(CHARTS[k]); }, 150);
+		resizeTimer = setTimeout(function () { for (var k in CHARTS) sizeChart(CHARTS[k]); paintSky(); drawConstellation(state.view ? signOf(state.view) : null); }, 150);
 	});
 	var axis = function (extra) {
 		var o = { grid: { color: COL.lineSoft, drawTicks: false }, border: { display: false }, ticks: { color: COL.faint, font: { size: 10 } } };
@@ -155,6 +157,12 @@
 		// The page's player card lags a battle or two behind, so the rank is read from the newest match
 		// (meta.latestRank); the card is only the fallback when the latest match carries no usable grade.
 		var fromMatch = m.latestRank && m.latestRank !== 'unranked' ? m.latestRank : null;
+		/* A single season's view wears the tier that season ended on, so the banner, theme and journey
+		   agree (a fresh pre-season Master must not re-skin a season you finished as Champion). */
+		var ser = v && v.key !== 'all' ? v.series : null;
+		var seasonRank = ser && ser.length && ser[ser.length - 1].rank && ser[ser.length - 1].rank !== 'unranked' ? ser[ser.length - 1].rank : null;
+		if (m.forceRank) { fromMatch = m.forceRank; seasonRank = null; }
+		fromMatch = seasonRank || fromMatch;
 		var tierKey = fromMatch || E7Aggregate.rankKey(p.tier || '');
 		var tierName = fromMatch ? cap(fromMatch) : (p.tier || T('banner.unranked'));
 
@@ -171,31 +179,82 @@
 
 		applyTheme(tierKey);
 		$('#e7rta-tiername').textContent = tierName;
-		$('#e7rta-points').textContent = p.score ? fmtScore(p.score) : (v ? v.summary.lastScore + ' ' + T('unit.pts') : '');
-		$('#e7rta-identity').textContent = [p.name || (m.nick ? T('banner.player', { n: m.nick }) : ''), m.world, m.battleCount != null ? T('sub.gamesCaptured', { n: m.battleCount }) : ''].filter(Boolean).join(' · ');
+		// your sign: the zodiac of the hero you play most this view, drawn around the emblem
+		var sign = v ? signOf(v) : null;
+		raf(function () { drawConstellation(sign); });
+		// the score itself is the season card's hero figure, so the tier line names the season instead
+		$('#e7rta-points').textContent = p.score ? fmtScore(p.score) : (v ? v.label : '');
+		// the banner already names the player; the top bar only says how much history was read
+		$('#e7rta-identity').textContent = m.battleCount != null ? T('sub.gamesCaptured', { n: m.battleCount }) : '';
 	}
 
+	/* The season card leads with one hero figure (the score you're sitting on), a range meter that
+	   places it between the season's low and peak, and a three-up record line. Sitting on the peak
+	   earns a "season high" badge. */
 	function renderSummary() {
 		var v = state.view, s = v.summary, host = $('#e7rta-summary');
 		clear(host);
-		var rows = [
-			[T('sum.record'), s.wins + '–' + s.losses, s.winRate >= 50 ? 'pos' : 'neg'],
-			[T('sum.winRate'), s.winRate + '%', ''],
-			[T('sum.net'), signed(s.netDelta), s.netDelta >= 0 ? 'pos' : 'neg'],
-			[T('sum.score'), String(s.lastScore), ''],
-			[T('sum.peakLow'), s.peak + ' / ' + s.trough, ''],
-			[T('sum.sessions'), String(s.sessions), '']
-		];
-		rows.forEach(function (r) {
-			var dt = el('dt', null, r[0]);
-			var dd = el('dd', r[2] ? 'e7rta-' + r[2] : null, r[1]);
-			host.appendChild(dt); host.appendChild(dd);
+		var atPeak = s.battles > 1 && s.lastScore != null && s.lastScore === s.peak;
+
+		var hero = el('div', 'e7rta-hero' + (atPeak ? ' e7rta-hero--peak' : ''));
+		var fig = el('span', 'e7rta-hero-v', String(s.lastScore));
+		fig.setAttribute('data-count', String(s.lastScore));
+		hero.appendChild(fig);
+		var side = el('div', 'e7rta-hero-side');
+		side.appendChild(el('span', 'e7rta-hero-k', T('season.score')));
+		side.appendChild(el('span', 'e7rta-hero-d ' + (s.netDelta >= 0 ? 'e7rta-pos' : 'e7rta-neg'), signed(s.netDelta) + ' ' + T('season.sinceStart')));
+		if (atPeak) side.appendChild(el('span', 'e7rta-hero-badge', T('season.high')));
+		hero.appendChild(side);
+		host.appendChild(hero);
+
+		var span = s.peak - s.trough;
+		var pos = span ? (100 * (s.lastScore - s.trough)) / span : 100;
+		var range = el('div', 'e7rta-range');
+		var track = el('div', 'e7rta-range-track');
+		var fill = el('i', 'e7rta-range-fill'); fill.style.width = pos + '%';
+		var mark = el('b', 'e7rta-range-mark'); mark.style.left = pos + '%';
+		track.appendChild(fill); track.appendChild(mark);
+		range.appendChild(track);
+		var ends = el('div', 'e7rta-range-ends');
+		ends.appendChild(el('span', null, T('season.low') + ' ' + s.trough));
+		ends.appendChild(el('span', null, T('season.peak') + ' ' + s.peak));
+		range.appendChild(ends);
+		host.appendChild(range);
+
+		var trio = el('div', 'e7rta-trio');
+		[[T('season.record'), s.wins + '–' + s.losses], [T('season.winRate'), s.winRate + '%'], [T('season.sessions'), String(s.sessions)]].forEach(function (x) {
+			var c = el('div', 'e7rta-trio-cell');
+			c.appendChild(el('b', null, x[1]));
+			c.appendChild(el('span', null, x[0]));
+			trio.appendChild(c);
+		});
+		host.appendChild(trio);
+	}
+
+	/* Numbers that matter roll up into place on render. Proportional figures, no tabular-nums. */
+	var reduceMotion = function () { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
+	function countUp(scope) {
+		if (!ROOT || reduceMotion()) return;
+		Array.prototype.forEach.call((scope || ROOT).querySelectorAll('[data-count]'), function (node) {
+			var to = Number(node.getAttribute('data-count'));
+			if (!isFinite(to)) return;
+			var pre = node.getAttribute('data-pre') || '', suf = node.getAttribute('data-suf') || '';
+			var from = Math.abs(to) > 200 ? Math.round(to * 0.82) : 0;
+			var t0 = null, dur = 900;
+			var step = function (ts) {
+				if (t0 == null) t0 = ts;
+				var k = Math.min(1, (ts - t0) / dur);
+				var e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);   // ease-out expo
+				node.textContent = pre + Math.round(from + (to - from) * e) + suf;
+				if (k < 1) raf(step);
+			};
+			raf(step);
 		});
 	}
 
 	/* A pill list running to twenty tags is noise. Take the strongest from each category first so one
 	   category can't crowd out the rest, then fill the remainder by impact strength. */
-	var TAG_CAP = 7;
+	var TAG_CAP = 5;
 	var TAG_ORDER = { good: 0, neutral: 1, bad: 2 };
 
 	/** Wry rules carry a straight fallback for weak signals, so the joke has to be earned. */
@@ -207,6 +266,29 @@
 		var hasDry = dry !== base + '.detailDry';
 		if (t.impact >= 0.6 && hasWry) return wry;
 		return hasDry ? dry : wry;
+	}
+
+	/** The evidence, drawn: for a comparison, a 0-100 track with the "rest" value as a hollow tick and
+	    this slice as a solid dot, joined by a bar showing the gap; for a measured habit, a filled meter
+	    (percent units only — counts and turns are just the figure). */
+	function trendMarker(m) {
+		var box = el('span', 'e7rta-trend-mk');
+		if (!m) return box;
+		var track = el('span', 'e7rta-mk-track');
+		if (m.kind === 'versus') {
+			var lo = Math.min(m.a.v, m.b.v), hi = Math.max(m.a.v, m.b.v);
+			var gap = el('i', 'e7rta-mk-gap'); gap.style.left = lo + '%'; gap.style.width = (hi - lo) + '%';
+			var b = el('i', 'e7rta-mk-b'); b.style.left = m.b.v + '%';
+			var a = el('i', 'e7rta-mk-a'); a.style.left = m.a.v + '%';
+			track.appendChild(gap); track.appendChild(b); track.appendChild(a);
+		} else if (m.unit === '%') {
+			var f = el('i', 'e7rta-mk-fill'); f.style.width = Math.max(0, Math.min(100, m.a.v)) + '%';
+			track.appendChild(f);
+		} else {
+			box.classList.add('e7rta-trend-mk--none');
+		}
+		box.appendChild(track);
+		return box;
 	}
 
 	function renderTags() {
@@ -224,7 +306,7 @@
 		});
 
 		var picked = [], used = {};
-		['playstyle', 'session', 'heroes'].forEach(function (c) {
+		['trend', 'playstyle', 'session', 'heroes'].forEach(function (c) {
 			var best = null;
 			all.forEach(function (t) { if (t.category === c && (!best || t.impact > best.impact)) best = t; });
 			if (best) { picked.push(best); used[best.key] = 1; }
@@ -232,19 +314,51 @@
 		all.slice().sort(function (a, b) { return b.impact - a.impact; }).forEach(function (t) {
 			if (picked.length < TAG_CAP && !used[t.key]) { picked.push(t); used[t.key] = 1; }
 		});
+		// a warning is the trend you most need to see: if the cap squeezed every one out, the strongest
+		// warning takes the weakest slot
+		if (!picked.some(function (t) { return t.tone === 'bad'; })) {
+			var warn = all.filter(function (t) { return t.tone === 'bad'; }).sort(function (a, b) { return b.impact - a.impact; })[0];
+			if (warn && picked.length >= TAG_CAP) {
+				var weakest = picked.slice().sort(function (a, b) { return a.impact - b.impact; })[0];
+				picked.splice(picked.indexOf(weakest), 1, warn);
+			} else if (warn) picked.push(warn);
+		}
 		picked.sort(function (a, b) { return (TAG_ORDER[a.tone] - TAG_ORDER[b.tone]) || (b.impact - a.impact); });
+		// an empty section is just a heading over nothing: hide the whole card instead
+		if (host.parentNode) host.parentNode.hidden = !picked.length;
+		// keep the columns level: with tags, the pick meters sit under the journey; without them, they
+		// fill the middle column's gap and the journey takes the whole right column
+		var cols = ROOT.querySelectorAll('.e7rta-col'), fpCard = $('#e7rta-fp') && $('#e7rta-fp').parentNode;
+		if (fpCard && cols.length === 2) cols[picked.length ? 1 : 0].appendChild(fpCard);
 
+		/* one row per trend: direction glyph, label, the evidence drawn as a mini marker, the figures, and
+		   how sure we are. Tone colours only the glyph and the marker dot; text stays in ink. */
 		picked.forEach(function (t) {
 			var label = T('tag.' + t.key + '.label', t.params);
 			var detail = tagDetail(t);
-			var heroes = (t.params && t.params.heroes) || [];
-			var b = el('button', 'e7rta-tag e7rta-tag--' + t.tone + (heroes.length ? ' e7rta-tag--hero' : ''));
-			b.type = 'button';
-			heroes.forEach(function (h) { b.appendChild(icon(E7Aggregate.heroPortrait(h.code), h.name, 'e7rta-tag-icon')); });
-			b.appendChild(document.createTextNode(label));
-			b.setAttribute('aria-label', label + ': ' + detail);
-			bindTip(b, function () { return '<b>' + label + '</b><br>' + detail; });
-			host.appendChild(b);
+			var m = t.marker, heroes = (t.params && t.params.heroes) || [];
+			var row = el('button', 'e7rta-trend e7rta-trend--' + t.tone);
+			row.type = 'button';
+			row.appendChild(el('span', 'e7rta-trend-ic', t.tone === 'good' ? '▲' : t.tone === 'bad' ? '▼' : '◆'));
+			var name = el('span', 'e7rta-trend-name');
+			heroes.forEach(function (h) { name.appendChild(icon(E7Aggregate.heroPortrait(h.code), h.name, 'e7rta-trend-hero')); });
+			name.appendChild(el('span', null, label));
+			row.appendChild(name);
+			row.appendChild(trendMarker(m));
+			var fig = el('span', 'e7rta-trend-fig');
+			if (m) {
+				var fmtV = function (x) { return m.unit === '%' ? x.v + '%' : x.v + ' ' + T('unit.' + m.unit); };
+				fig.appendChild(el('b', null, fmtV(m.a)));
+				if (m.b) fig.appendChild(el('em', null, T('tagm.vs') + ' ' + fmtV(m.b)));
+			}
+			row.appendChild(fig);
+			if (m) row.appendChild(el('span', 'e7rta-trend-conf e7rta-trend-conf--' + m.conf, T('conf.' + m.conf)));
+			var evidence = !m ? '' : '<br><span class="e7rta-tip-ev">' + T(m.a.k) + ': ' + m.a.v + (m.unit === '%' ? '%' : '') + ' · ' + T('fp.games', { n: m.a.n }) +
+				(m.b ? '<br>' + T(m.b.k) + ': ' + m.b.v + '% · ' + T('fp.games', { n: m.b.n }) : '') +
+				'<br>' + T('conf.label') + ': ' + T('conf.' + m.conf) + (m.z != null ? ' (z = ' + m.z + ')' : '') + '</span>';
+			row.setAttribute('aria-label', label + ': ' + detail);
+			bindTip(row, function () { return '<b>' + label + '</b><br>' + detail + evidence; });
+			host.appendChild(row);
 		});
 	}
 
@@ -266,8 +380,8 @@
 		var cur = v.streaks.current;
 		// the glow on each tile scales with its own metric; the extremes shimmer
 		var boxes = [
-			{ k: T('box.winRate'), v: r.winRate + '%', heat: heat(r.winRate, 50, 70), shimmer: r.winRate >= 70 },
-			{ k: T('box.net'), v: signed(r.net) },
+			{ k: T('box.winRate'), v: r.winRate + '%', heat: heat(r.winRate, 50, 70), shimmer: r.winRate >= 70, count: r.winRate, suf: '%' },
+			{ k: T('box.net'), v: signed(r.net), heat: heat(r.net, 0, 120), count: r.net, pre: r.net > 0 ? '+' : '' },
 			{ k: T('box.avg'), v: signed(r.avgDelta) },
 			{ k: T('box.streak'), v: (cur.win ? 'W' : 'L') + cur.length, heat: cur.win ? heat(cur.length, 2, 5) : 0, shimmer: cur.win && cur.length >= 5 }
 		];
@@ -278,9 +392,34 @@
 				box.style.setProperty('--e7rta-heat', b.heat.toFixed(2));
 			}
 			if (b.shimmer) box.classList.add('e7rta-box--shimmer');
-			box.appendChild(el('span', 'e7rta-box-v', b.v));
+			var val = el('span', 'e7rta-box-v', b.v);
+			if (b.count != null) {
+				val.setAttribute('data-count', String(b.count));
+				if (b.pre) val.setAttribute('data-pre', b.pre);
+				if (b.suf) val.setAttribute('data-suf', b.suf);
+			}
+			box.appendChild(val);
 			box.appendChild(el('span', 'e7rta-box-k', b.k));
 			boxHost.appendChild(box);
+		});
+	}
+
+	/* Trading-card holo: the card tilts toward the pointer and a foil light tracks it. No loop — it only
+	   moves when you move. Skipped entirely under reduced motion. */
+	function bindHolo(node) {
+		node.classList.add('e7rta-holo');
+		if (reduceMotion()) return;
+		node.addEventListener('pointermove', function (ev) {
+			var r = node.getBoundingClientRect();
+			var x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+			var y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+			node.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+			node.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+			node.style.setProperty('--ry', ((x - 0.5) * 10).toFixed(2) + 'deg');
+			node.style.setProperty('--rx', ((0.5 - y) * 8).toFixed(2) + 'deg');
+		});
+		node.addEventListener('pointerleave', function () {
+			['--mx', '--my', '--rx', '--ry'].forEach(function (k) { node.style.removeProperty(k); });
 		});
 	}
 
@@ -315,114 +454,251 @@
 	}
 
 	/* ---------- charts ---------- */
-	function renderRankPoints() {
-		var rec = state.view.series.slice(-40);
-		$('#e7rta-rankpoints-sub').textContent = T('sub.lastMatches', { n: rec.length });
-		make('e7rta-c-rankpts', {
-			type: 'bar',
-			data: {
-				labels: rec.map(function (_, i) { return i + 1; }),
-				datasets: [{ data: rec.map(function (r) { return r.delta; }), backgroundColor: rec.map(function (r) { return r.win ? COL.win : COL.loss; }), borderRadius: 3, barPercentage: 0.72, categoryPercentage: 0.9 }]
+	/* The journey is the centrepiece: ONE axis (score), segments coloured by the tier held at each
+	   match, faint bands behind each tier run, a flag where a higher tier is reached, the season peak
+	   labelled, the current score labelled at the end, and a crosshair under the tooltip. */
+	var journeyRegistered = false;
+	function registerJourneyPlugin() {
+		if (journeyRegistered) return;
+		journeyRegistered = true;
+		Chart.register({
+			id: 'e7rtaJourney',
+			beforeDatasetsDraw: function (chart) {
+				var o = (chart.options.plugins || {}).e7rtaJourney;
+				var a = chart.chartArea, meta = chart.getDatasetMeta(0);
+				/* registered globally, so every other chart passes through here with empty options */
+				if (!o || !o.runs || !a || !meta || !meta.data.length) return;
+				var ctx = chart.ctx, pts = meta.data;
+				ctx.save();
+				o.runs.forEach(function (run) {
+					var x0 = run.from === 0 ? a.left : (pts[run.from - 1].x + pts[run.from].x) / 2;
+					var x1 = run.to === pts.length - 1 ? a.right : (pts[run.to].x + pts[run.to + 1].x) / 2;
+					var g = ctx.createLinearGradient(0, a.top, 0, a.bottom);
+					g.addColorStop(0, hexA(run.color, 0.13)); g.addColorStop(1, hexA(run.color, 0.02));
+					ctx.fillStyle = g;
+					ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
+					if (run.up) {
+						ctx.strokeStyle = hexA(run.color, 0.55); ctx.lineWidth = 1;
+						ctx.beginPath(); ctx.moveTo(Math.round(x0) + 0.5, a.top); ctx.lineTo(Math.round(x0) + 0.5, a.bottom); ctx.stroke();
+						ctx.fillStyle = run.color;
+						ctx.beginPath(); ctx.moveTo(x0, a.top - 1); ctx.lineTo(x0 + 4, a.top + 3); ctx.lineTo(x0, a.top + 7); ctx.lineTo(x0 - 4, a.top + 3); ctx.closePath(); ctx.fill();
+						/* the label sits at the BOTTOM of the plot: the peak and current-score labels own the top */
+						ctx.fillStyle = COL.muted; ctx.font = '700 9.5px ui-sans-serif, system-ui, sans-serif';
+						ctx.textAlign = x0 > a.right - 80 ? 'right' : 'left';
+						ctx.fillText(run.label.toUpperCase(), x0 + (ctx.textAlign === 'right' ? -7 : 7), a.bottom - 6);
+					}
+				});
+				ctx.restore();
 			},
-			options: {
-				plugins: { tooltip: { callbacks: { title: function (c) { return T('hero.message', { i: c[0].label }); }, label: function (c) { return signed(c.raw) + ' ' + T('sess.points'); } } } },
-				scales: { x: axis({ display: false }), y: axis({ ticks: { color: COL.faint, font: { size: 10 }, callback: function (v) { return v > 0 ? '+' + v : v; } } }) }
+			afterDatasetsDraw: function (chart) {
+				var o = (chart.options.plugins || {}).e7rtaJourney;
+				var a = chart.chartArea, meta = chart.getDatasetMeta(0);
+				if (!o || !o.runs || !a || !meta || !meta.data.length) return;
+				var ctx = chart.ctx, pts = meta.data;
+				ctx.save();
+				var tip = chart.tooltip;
+				if (tip && tip.getActiveElements && tip.getActiveElements().length) {
+					var cx = Math.round(tip.getActiveElements()[0].element.x) + 0.5;
+					ctx.strokeStyle = COL.line; ctx.lineWidth = 1;
+					ctx.beginPath(); ctx.moveTo(cx, a.top); ctx.lineTo(cx, a.bottom); ctx.stroke();
+				}
+				var label = function (i, text, strong) {
+					var p = pts[i]; if (!p) return;
+					ctx.font = (strong ? '800 11px' : '700 10px') + ' ui-sans-serif, system-ui, sans-serif';
+					ctx.fillStyle = strong ? COL.ink : COL.muted;
+					var right = p.x > a.right - 60;
+					ctx.textAlign = right ? 'right' : (p.x < a.left + 40 ? 'left' : 'center');
+					ctx.fillText(text, right ? p.x - 8 : (ctx.textAlign === 'left' ? p.x + 8 : p.x), p.y - 11);
+				};
+				label(o.peak, T('journey.peak').toUpperCase() + ' ' + o.peakScore, true);
+				if (o.last !== o.peak) label(o.last, String(o.lastScore), false);
+				ctx.restore();
 			}
 		});
+	}
+	function hexA(hex, a) {
+		var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+		return m ? 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + a + ')' : 'rgba(255,255,255,' + a + ')';
 	}
 
 	function renderJourney() {
 		var rec = state.view.series;
+		if (!rec.length) return;
+		registerJourneyPlugin();
 		var colors = rec.map(function (r) { return RANK_COLORS[r.rank] || RANK_COLORS.unranked; });
-		var win = Math.max(6, Math.min(20, Math.round(rec.length / 5)));
+		var scores = rec.map(function (r) { return r.score; });
+		var peak = 0;
+		scores.forEach(function (s, i) { if (s >= scores[peak]) peak = i; });
+		/* contiguous tier runs; a run starting on a higher tier than the one before is a rank-up */
+		var runs = [];
+		rec.forEach(function (r, i) {
+			var k = r.rank || 'unranked';
+			var cur = runs[runs.length - 1];
+			if (cur && cur.rank === k) { cur.to = i; return; }
+			var up = !!cur && THEME_KEYS.indexOf(k) > THEME_KEYS.indexOf(cur.rank);
+			runs.push({ rank: k, from: i, to: i, color: RANK_COLORS[k] || RANK_COLORS.unranked, up: up, label: T('journey.rankUp', { rank: cap(k) }) });
+		});
+		var dot = function (i) { return i === peak || i === rec.length - 1 ? 4.5 : 0; };
 		make('e7rta-c-journey', {
 			type: 'line',
 			data: {
 				labels: rec.map(function (_, i) { return i + 1; }),
-				datasets: [
-					{
-						data: rec.map(function (r) { return r.score; }),
-						borderWidth: 2, pointRadius: 0, tension: 0.28, fill: true,
-						borderColor: COL.accent, yAxisID: 'y',
-						backgroundColor: function (c) {
-							var a = c.chart.chartArea; if (!a) return 'transparent';
-							var g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
-							/* the rank's own accent, so the fill follows the tier */
-							g.addColorStop(0, COL.accentSoft || 'transparent'); g.addColorStop(1, 'transparent');
-							return g;
-						},
-						segment: { borderColor: function (c) { return colors[c.p1DataIndex] || COL.accent; } }
+				datasets: [{
+					data: scores,
+					borderWidth: 2.25, tension: 0.28, fill: true, borderColor: COL.accent,
+					pointRadius: rec.map(function (_, i) { return dot(i); }),
+					pointHoverRadius: 5, pointHitRadius: 12,
+					pointBackgroundColor: rec.map(function (_, i) { return i === peak ? COL.ink : colors[i]; }),
+					pointBorderColor: COL.panel, pointBorderWidth: 2,
+					backgroundColor: function (c) {
+						var a = c.chart.chartArea; if (!a) return 'transparent';
+						var g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+						g.addColorStop(0, COL.accentSoft || 'transparent'); g.addColorStop(1, 'transparent');
+						return g;
 					},
-					/* rolling win rate — deliberately quiet: dashed, unfilled, on its own 0-100 axis */
-					{
-						data: rollingAligned(rec, win),
-						borderColor: COL.faint, borderWidth: 1.2, borderDash: [4, 4],
-						pointRadius: 0, tension: 0.3, fill: false, yAxisID: 'y1'
-					}
-				]
+					segment: { borderColor: function (c) { return colors[c.p1DataIndex] || COL.accent; } }
+				}]
 			},
 			options: {
+				layout: { padding: { top: 24, right: 6, left: 2 } },
 				interaction: { intersect: false, mode: 'index' },
 				plugins: {
+					e7rtaJourney: { runs: runs, peak: peak, peakScore: scores[peak], last: rec.length - 1, lastScore: scores[rec.length - 1] },
 					tooltip: {
 						callbacks: {
 							title: function (c) { return T('hero.message', { i: c[0].label }); },
 							label: function (c) {
-								if (c.datasetIndex === 1) return c.raw == null ? undefined : T('hero.winRateWindow', { n: win, pct: c.raw });
-								var r = rec[c.dataIndex];
-								return T('hero.ptsRank', { score: r.score, rank: cap(r.rank || 'unranked') });
+								var r = at(rec, c.dataIndex);
+								if (!r) return '';
+								return [T('hero.ptsRank', { score: r.score, rank: cap(r.rank || 'unranked') }), (r.win ? T('match.win') : T('match.loss')) + ' ' + signed(r.delta)];
 							}
 						}
 					}
 				},
 				scales: {
 					x: axis({ display: false }),
-					y: axis({ ticks: { color: COL.faint, font: { size: 10 } } }),
-					y1: axis({ position: 'right', min: 0, max: 100, grid: { display: false }, ticks: { color: COL.faint, font: { size: 10 }, callback: function (v) { return v + '%'; } } })
+					y: axis({ grace: '4%', ticks: { color: COL.faint, font: { size: 10 }, maxTicksLimit: 6 } })
 				}
 			}
 		});
 	}
-	/* View-level draft edge: win rate holding first pick vs second pick. Bar length is the number of
-	   games in that category (so the two rows scale against each other), split green/red by result;
-	   the win rate itself lives in the tooltip. */
-	function firstPickCfg(f) {
-		var rows = [
-			{ k: T('hero.firstPick'), w: f.me.wins, l: f.me.games - f.me.wins, n: f.me.games, rate: f.me.winRate },
-			{ k: T('hero.secondPick'), w: f.opp.wins, l: f.opp.games - f.opp.wins, n: f.opp.games, rate: f.opp.winRate }
-		];
-		return {
+	/* Two win rates, each against 100%: a meter list, not a chart. The stronger side gets the accent;
+	   the 50% tick on each track is the break-even line. */
+	function renderFirstPick() {
+		var f = state.view.firstPickAdvantage, host = $('#e7rta-fp');
+		clear(host);
+		var rows = [[T('hero.firstPick'), f.me], [T('hero.secondPick'), f.opp]];
+		var best = f.me.games && f.opp.games ? (f.me.winRate >= f.opp.winRate ? 0 : 1) : -1;
+		rows.forEach(function (r, i) {
+			var d = r[1];
+			var row = el('div', 'e7rta-meter' + (i === best ? ' e7rta-meter--best' : ''));
+			row.tabIndex = 0;
+			row.appendChild(el('span', 'e7rta-meter-k', r[0]));
+			var track = el('div', 'e7rta-meter-track');
+			var fill = el('i'); fill.style.width = (d.games ? d.winRate : 0) + '%';
+			track.appendChild(fill);
+			row.appendChild(track);
+			var fig = el('span', 'e7rta-meter-v');
+			fig.appendChild(el('b', null, d.games ? d.winRate + '%' : '—'));
+			fig.appendChild(el('em', null, T('fp.games', { n: d.games })));
+			row.appendChild(fig);
+			bindTip(row, function () { return '<b>' + r[0] + '</b><br>' + T('hero.fpTip', { pct: d.winRate, games: d.games }) + '<br>' + T('hero.split', { w: d.wins, l: d.games - d.wins }); });
+			host.appendChild(row);
+		});
+	}
+
+	/* ---------- standout moments ----------
+	   Six trophies pulled from the season: each is a real stat with a plain label; the kicker on top is
+	   the flavour. A trophy past its "rare" bar shimmers in the rank's metal. Missing stats drop out. */
+	function highlightsOf(v) {
+		var rec = v.series, out = [];
+		if (!rec.length) return out;
+		var n = v.streaks.longestWin;
+		if (n >= 2) out.push({ id: 'streak', value: 'W' + n, sub: T('hl.streak.s', { n: n }), rare: n >= 5 });
+
+		// biggest climb: the largest rise from any low to a later high
+		var low = rec[0].before != null ? rec[0].before : rec[0].score, best = 0, from = null, to = null;
+		rec.forEach(function (r) {
+			if (r.score - low > best) { best = r.score - low; from = low; to = r.score; }
+			if (r.score < low) low = r.score;
+		});
+		if (best > 0) out.push({ id: 'climb', value: '+' + best, count: best, pre: '+', sub: T('hl.climb.s', { from: from, to: to }), rare: best >= 150 });
+
+		var sess = v.sessions.slice().sort(function (a, b) { return b.netDelta - a.netDelta; })[0];
+		if (sess && sess.netDelta > 0) out.push({ id: 'sess', value: signed(sess.netDelta), count: sess.netDelta, pre: '+', sub: T('hl.sess.s', { i: sess.i, w: sess.wins, l: sess.losses }), rare: sess.netDelta >= 80 });
+
+		var bh = bestHour(v);
+		if (bh && bh.winRate >= 50) out.push({ id: 'prime', value: bh.key + ':00', sub: T('hl.prime.s', { pct: bh.winRate, n: bh.battles }), rare: bh.winRate >= 65 });
+
+		var mvp = v.heroes.slice().sort(function (a, b) { return (b.mvp || 0) - (a.mvp || 0); })[0];
+		if (mvp && mvp.mvp > 0) out.push({ id: 'mvp', value: mvp.mvp + '×', sub: mvp.name, portrait: mvp.portrait, rare: mvp.mvp >= 5 });
+
+		var fast = null;
+		rec.forEach(function (r) { if (r.win && r.turns != null && r.turns > 0 && (!fast || r.turns < fast.turns)) fast = r; });
+		if (fast) out.push({ id: 'fast', value: String(fast.turns), unit: T('unit.turns'), sub: fmtDate(fast.t), rare: fast.turns <= 8 });
+		return out;
+	}
+	function renderHighlights() {
+		var v = state.view, host = $('#e7rta-hl-cards');
+		clear(host);
+		var list = highlightsOf(v);
+		$('#e7rta-hl-sub').textContent = v.label || '';
+		list.forEach(function (h, i) {
+			var c = el('div', 'e7rta-trophy e7rta-trophy--' + h.id + (h.rare ? ' e7rta-trophy--rare' : ''));
+			c.style.setProperty('--i', i);
+			c.appendChild(el('span', 'e7rta-trophy-kick', T('hl.' + h.id + '.k')));
+			var row = el('div', 'e7rta-trophy-row');
+			if (h.portrait) row.appendChild(icon(h.portrait, h.sub, 'e7rta-trophy-img'));
+			var val = el('span', 'e7rta-trophy-v', h.value);
+			if (h.count != null) { val.setAttribute('data-count', String(h.count)); if (h.pre) val.setAttribute('data-pre', h.pre); }
+			row.appendChild(val);
+			if (h.unit) row.appendChild(el('span', 'e7rta-trophy-unit', h.unit));
+			c.appendChild(row);
+			c.appendChild(el('span', 'e7rta-trophy-l', T('hl.' + h.id + '.l')));
+			c.appendChild(el('span', 'e7rta-trophy-s', h.sub));
+			if (h.rare) bindHolo(c);
+			host.appendChild(c);
+		});
+		renderPrime(v);
+	}
+
+	/* Win rate by hour of day: emphasis form. Every hour in a quiet neutral, the best hour (3+ games)
+	   in the accent; bar opacity follows sample size so a 1-game 100% can't shout. */
+	/** The hour you win most in (3+ games); ties go to the hour with more games. Shared by the
+	    trophy and the chart so they can never disagree. */
+	function bestHour(v) {
+		return (v.byHour || []).filter(function (h) { return h.battles >= 3; }).sort(function (a, b) { return (b.winRate - a.winRate) || (b.battles - a.battles); })[0] || null;
+	}
+	function renderPrime(v) {
+		var hours = (v.byHour || []).slice().sort(function (a, b) { return a.key < b.key ? -1 : 1; });
+		var bh = bestHour(v), bestKey = bh ? bh.key : null;
+		var maxN = hours.reduce(function (m, h) { return Math.max(m, h.battles); }, 1);
+		$('#e7rta-t-prime').textContent = T('prime.title');
+		$('#e7rta-prime-note').textContent = T('prime.note');
+		make('e7rta-c-prime', {
 			type: 'bar',
 			data: {
-				labels: rows.map(function (r) { return r.k; }),
-				datasets: [
-					{ label: T('sess.playedWin'), data: rows.map(function (r) { return r.w; }), backgroundColor: COL.win, stack: 's', borderRadius: 3, barPercentage: 0.36, categoryPercentage: 0.86 },
-					{ label: T('sess.playedLoss'), data: rows.map(function (r) { return r.l; }), backgroundColor: COL.loss, stack: 's', borderRadius: 3, barPercentage: 0.36, categoryPercentage: 0.86 }
-				]
+				labels: hours.map(function (h) { return h.key; }),
+				datasets: [{
+					data: hours.map(function (h) { return h.winRate; }),
+					backgroundColor: hours.map(function (h) {
+						if (h.key === bestKey) return COL.accent;
+						return hexA(RANK_COLORS.unranked, h.battles < 3 ? 0.16 : 0.28 + 0.4 * (h.battles / maxN));
+					}),
+					borderRadius: 4, borderSkipped: false, barPercentage: 0.8, categoryPercentage: 0.92
+				}]
 			},
 			options: {
-				indexAxis: 'y',
-				plugins: {
-					tooltip: {
-						filter: function (item) { return item.datasetIndex === 0; },
-						callbacks: {
-							title: function (c) { return rows[c[0].dataIndex].k; },
-							label: function (c) {
-								var r = rows[c.dataIndex];
-								return [T('hero.fpTip', { pct: r.rate, games: r.n }), T('hero.split', { w: r.w, l: r.l })];
-							}
-						}
-					}
-				},
+				plugins: { tooltip: { callbacks: {
+					title: function (c) { return c[0].label + ':00'; },
+					label: function (c) { var h = at(hours, c.dataIndex); return h ? [T('prime.tip', { pct: h.winRate, w: h.wins, l: h.battles - h.wins }), T('fp.games', { n: h.battles })] : ''; }
+				} } },
 				scales: {
-					x: axis({ stacked: true, min: 0, ticks: { color: COL.faint, font: { size: 10 }, precision: 0 } }),
-					y: axis({ stacked: true, grid: { display: false } })
+					x: axis({ grid: { display: false }, ticks: { color: COL.faint, font: { size: 9.5 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } }),
+					y: axis({ min: 0, max: 100, grid: { drawTicks: false, color: function (c) { return c.tick && c.tick.value === 50 ? COL.line : COL.lineSoft; } }, ticks: { color: COL.faint, font: { size: 10 }, stepSize: 25, callback: function (x) { return x + '%'; } } })
 				}
 			}
-		};
-	}
-	function renderFirstPick() {
-		make('e7rta-c-fp', firstPickCfg(state.view.firstPickAdvantage));
+		});
 	}
 
 	function rolling(records, win) {
@@ -447,14 +723,19 @@
 			nav.appendChild(el('span', 'e7rta-chip e7rta-chip--' + (sel.winRate >= 50 ? 'win' : 'loss'), T('chip.session', { i: sel.i, w: sel.wins, l: sel.losses, pct: sel.winRate, net: signed(sel.netDelta) })));
 			nav.appendChild(el('span', 'e7rta-chip', fmtDate(sel.start) + ' ' + fmtTime(sel.start) + '–' + fmtTime(sel.end) + ' · ' + sel.durationMin + T('unit.minShort')));
 		}
+		/* One axis: net points per session, diverging from zero. Win rate lives in the tooltip. The
+		   selected session is ringed in ink rather than recoloured, so its sign still reads. */
 		var bar = make('e7rta-c-sessions', {
 			type: 'bar',
 			data: {
 				labels: S.map(function (s) { return 'S' + s.i; }),
-				datasets: [
-					{ data: S.map(function (s) { return s.winRate; }), backgroundColor: S.map(function (s, i) { return i === state.session ? COL.accent : (s.winRate >= 50 ? COL.win : COL.loss); }), borderRadius: 4, barPercentage: 0.55, yAxisID: 'y' },
-					{ type: 'line', data: S.map(function (s) { return s.netDelta; }), borderColor: COL.muted, borderWidth: 1.5, pointRadius: 0, tension: 0.3, yAxisID: 'y1' }
-				]
+				datasets: [{
+					data: S.map(function (s) { return s.netDelta; }),
+					backgroundColor: S.map(function (s, i) { return s.netDelta >= 0 ? COL.win : COL.loss; }),
+					borderColor: S.map(function (s, i) { return i === state.session ? COL.ink : 'transparent'; }),
+					borderWidth: S.map(function (s, i) { return i === state.session ? 2 : 0; }),
+					borderRadius: 4, borderSkipped: false, barPercentage: 0.62, categoryPercentage: 0.9
+				}]
 			},
 			options: {
 				plugins: { tooltip: { callbacks: {
@@ -468,16 +749,18 @@
 						// plugin registry while Chart.js is still dispatching the event
 						setTimeout(function () {
 							state.session = idx;
-							renderSessions();
-							if (state.tab === 'sessions') renderTab();
+							renderTab();
 							scheduleFlush();
 						}, 0);
 					}
 				},
 				scales: {
 					x: axis({ grid: { display: false } }),
-					y: axis({ min: 0, max: 100, ticks: { color: COL.faint, font: { size: 10 }, callback: function (v) { return v + '%'; } } }),
-					y1: axis({ position: 'right', grid: { display: false }, ticks: { color: COL.faint, font: { size: 10 } } })
+					y: axis({
+						grace: '8%',
+						grid: { drawTicks: false, color: function (c) { return c.tick && c.tick.value === 0 ? COL.line : COL.lineSoft; } },
+						ticks: { color: COL.faint, font: { size: 10 }, maxTicksLimit: 5, callback: function (v) { return v > 0 ? '+' + v : v; } }
+					})
 				}
 			}
 		});
@@ -610,58 +893,111 @@
 		});
 		return box;
 	}
+	/* The hero profile: who and how well (header), recent form with this hero, stats ranked against the
+	   rest of your roster (so a number means something), the draft (which slot, which side) and the best
+	   partners and build. Plain HTML — no generic charts. */
 	function heroDetail(h) {
-		var d = el('div', 'e7rta-hdetail');
+		var d = el('div', 'e7rta-hdetail e7rta-hp');
+		var roster = state.view.heroes.filter(function (x) { return x.games >= 3; });
 
-		// left — compact stat cards, sets and artifacts
-		var left = el('div', 'e7rta-hd-left');
-		var head = el('div', 'e7rta-hd-head');
-		head.appendChild(icon(h.portrait, h.name, 'e7rta-hd-portrait'));
-		var who = el('div', 'e7rta-hd-who');
-		who.appendChild(el('strong', 'e7rta-hd-name', h.name));
-		who.appendChild(el('span', 'e7rta-hd-role', [(h.element || ''), h.role || ''].filter(Boolean).join(' · ')));
+		var head = el('div', 'e7rta-hp-head');
+		var face = el('div', 'e7rta-hp-face');
+		face.appendChild(icon(h.portrait, h.name, 'e7rta-hp-img'));
+		head.appendChild(face);
+		var who = el('div', 'e7rta-hp-who');
+		who.appendChild(el('strong', 'e7rta-hp-name', h.name));
+		who.appendChild(el('span', 'e7rta-hp-role', [h.element || '', h.role || ''].filter(Boolean).join(' · ')));
+		who.appendChild(wlBar(h.wins, h.games - h.wins, 1));
 		head.appendChild(who);
-		left.appendChild(head);
+		var figs = el('div', 'e7rta-hp-figs');
+		[[h.winRate + '%', T('d.winShort')], [String(h.games), T('t.games')], [h.mvpRate + '%', T('d.mvp')], [signed(h.avgDelta), T('d.avgPts')]].forEach(function (f, i) {
+			var c = el('div', 'e7rta-hp-fig' + (i === 0 ? ' e7rta-hp-fig--lead' : ''));
+			c.appendChild(el('b', null, f[0])); c.appendChild(el('span', null, f[1]));
+			figs.appendChild(c);
+		});
+		head.appendChild(figs);
+		d.appendChild(head);
 
-		var t1 = el('div', 'e7rta-hd-tiles e7rta-hd-tiles--sm');
-		[[T('t.games'), h.games], [T('d.winShort'), h.winRate + '%'], [T('d.mvp'), h.mvpRate + '%'], [T('d.avgPts'), signed(h.avgDelta)], [T('d.pick'), h.pickRate + '%'], [T('d.ban'), h.banRate + '%']].forEach(function (x) { t1.appendChild(tile(x[0], x[1])); });
-		left.appendChild(t1);
+		var grid = el('div', 'e7rta-hp-grid');
+		var section = function (title) { var s = el('div', 'e7rta-hp-sec'); s.appendChild(el('h5', 'e7rta-hd-h5', title)); grid.appendChild(s); return s; };
 
-		var t2 = el('div', 'e7rta-hd-tiles e7rta-hd-tiles--sm');
-		[[T('d.dmg'), fmtInt(h.avgDamage)], [T('d.taken'), fmtInt(h.avgDamageTaken)], [T('d.heal'), fmtInt(h.avgRecovery)], [T('d.kills'), h.avgKills], [T('d.respawns'), h.avgRespawn], [T('d.cr'), h.avgCR == null ? '—' : h.avgCR]].forEach(function (x) { t2.appendChild(tile(x[0], x[1])); });
-		left.appendChild(t2);
+		/* recent form with this hero */
+		var games = state.view.series.filter(function (r) { return (r.playedCodes || []).indexOf(h.code) >= 0; });
+		var recent = games.slice(-16);
+		var f1 = section(T('hp.form'));
+		var pips = el('div', 'e7rta-hp-pips');
+		recent.forEach(function (r) {
+			var p = el('i', 'e7rta-pip ' + (r.win ? 'e7rta-pip--win' : 'e7rta-pip--loss'));
+			p.title = fmtDate(r.t) + ' · ' + signed(r.delta);
+			pips.appendChild(p);
+		});
+		f1.appendChild(pips);
+		var net = recent.reduce(function (s, r) { return s + r.delta; }, 0), rw = recent.filter(function (r) { return r.win; }).length;
+		f1.appendChild(el('p', 'e7rta-hp-note', T('hp.formNote', { n: recent.length, w: rw, l: recent.length - rw, net: signed(net) })));
 
-		var setBlock = el('div', 'e7rta-hd-block');
-		setBlock.appendChild(el('h5', 'e7rta-hd-h5', T('hero.itemSets')));
-		setBlock.appendChild(iconList(h.setsList, T('d.noSets')));
-		left.appendChild(setBlock);
+		/* stats, ranked inside your roster */
+		var f2 = section(T('hp.stats'));
+		[['avgDamage', T('d.dmg')], ['avgDamageTaken', T('d.taken')], ['avgRecovery', T('d.heal')], ['avgKills', T('d.kills')], ['avgCR', T('d.cr')]].forEach(function (m) {
+			var v = h[m[0]];
+			if (v == null) return;
+			var ranked = roster.filter(function (x) { return x[m[0]] != null; }).sort(function (a, b) { return b[m[0]] - a[m[0]]; });
+			var idx = ranked.indexOf(h), top = ranked.length ? ranked[0][m[0]] : 0;
+			var row = el('div', 'e7rta-hp-stat');
+			row.appendChild(el('span', 'e7rta-hp-stat-k', m[1]));
+			var tr = el('span', 'e7rta-hp-stat-track'), fi = el('i');
+			fi.style.width = (top ? Math.round((100 * v) / top) : 0) + '%';
+			tr.appendChild(fi); row.appendChild(tr);
+			row.appendChild(el('b', 'e7rta-hp-stat-v', m[0] === 'avgKills' || m[0] === 'avgCR' ? String(v) : fmtInt(v)));
+			row.appendChild(el('span', 'e7rta-hp-stat-rank' + (idx === 0 ? ' e7rta-hp-stat-rank--top' : ''), idx >= 0 ? '#' + (idx + 1) + ' / ' + ranked.length : '—'));
+			f2.appendChild(row);
+		});
 
-		var artBlock = el('div', 'e7rta-hd-block');
-		artBlock.appendChild(el('h5', 'e7rta-hd-h5', T('hero.artifacts')));
-		artBlock.appendChild(iconList(h.artifactsList, T('d.noArtifacts')));
-		left.appendChild(artBlock);
-		d.appendChild(left);
+		/* draft: which slot (heat strip) and which side (meters) */
+		var f3 = section(T('hp.draft'));
+		var heat = el('div', 'e7rta-hp-slots');
+		var maxS = h.slots.reduce(function (m, s) { return Math.max(m, s.games); }, 1);
+		h.slots.forEach(function (s) {
+			var c = el('div', 'e7rta-hp-slot' + (s.games ? '' : ' e7rta-hp-slot--none'));
+			c.style.setProperty('--a', (s.games / maxS).toFixed(2));
+			c.appendChild(el('span', 'e7rta-hp-slot-n', slotName(s.slot)));
+			c.appendChild(el('b', null, s.games ? s.winRate + '%' : '—'));
+			c.appendChild(el('span', 'e7rta-hp-slot-g', T('fp.games', { n: s.games })));
+			heat.appendChild(c);
+		});
+		f3.appendChild(heat);
+		var side = el('div', 'e7rta-meters e7rta-meters--sm');
+		[[T('hero.firstPick'), h.firstPickWinRate, h.firstPickGames], [T('hero.secondPick'), h.secondPickWinRate, h.secondPickGames]].forEach(function (x) {
+			var row = el('div', 'e7rta-meter');
+			row.appendChild(el('span', 'e7rta-meter-k', x[0]));
+			var t = el('div', 'e7rta-meter-track'), i2 = el('i'); i2.style.width = (x[2] ? x[1] : 0) + '%'; t.appendChild(i2); row.appendChild(t);
+			var v = el('span', 'e7rta-meter-v'); v.appendChild(el('b', null, x[2] ? x[1] + '%' : '—')); v.appendChild(el('em', null, T('fp.games', { n: x[2] }))); row.appendChild(v);
+			side.appendChild(row);
+		});
+		f3.appendChild(side);
 
-		// right — this hero's draft position and first/second-pick record, as charts
-		var right = el('div', 'e7rta-hd-right');
-		right.appendChild(el('h5', 'e7rta-hd-h5', T('hero.pickPosition')));
-		var sw = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--hd');
-		var sc = el('canvas'); sc.id = 'e7rta-c-hd-slots';
-		sw.appendChild(sc); right.appendChild(sw);
-		right.appendChild(el('h5', 'e7rta-hd-h5', T('hero.companions')));
-		if (!h.companions || !h.companions.length) {
-			right.appendChild(el('p', 'e7rta-sub', T('hero.noCompanions')));
-		} else {
-			var cw = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--hd-comp');
-			var cc = el('canvas'); cc.id = 'e7rta-c-hd-comp';
-			cw.appendChild(cc); right.appendChild(cw);
-		}
-		right.appendChild(el('h5', 'e7rta-hd-h5', T('hero.firstVsSecond')));
-		var fw = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--hd-sm');
-		var fc = el('canvas'); fc.id = 'e7rta-c-hd-fp';
-		fw.appendChild(fc); right.appendChild(fw);
-		d.appendChild(right);
+		/* partners and build */
+		var f4 = section(T('hp.partners'));
+		var comps = (h.companions || []).slice(0, 5);
+		if (!comps.length) f4.appendChild(el('p', 'e7rta-sub', T('hero.noCompanions')));
+		comps.forEach(function (c) {
+			var row = el('div', 'e7rta-hp-partner');
+			row.appendChild(icon(E7Aggregate.heroPortrait(c.code), c.name, 'e7rta-hp-partner-img'));
+			row.appendChild(el('span', 'e7rta-hp-partner-name', c.name));
+			row.appendChild(wlBar(c.wins, c.games - c.wins, 1));
+			row.appendChild(el('b', 'e7rta-hp-partner-rec', c.winRate + '% · ' + c.wins + '–' + (c.games - c.wins)));
+			f4.appendChild(row);
+		});
+		var build = el('div', 'e7rta-hp-build');
+		(h.setsList || []).slice(0, 4).concat((h.artifactsList || []).slice(0, 2)).forEach(function (x) {
+			var b = el('span', 'e7rta-hp-gear');
+			b.appendChild(icon(x.icon, x.name, 'e7rta-hp-gear-img'));
+			b.appendChild(el('span', null, x.name));
+			b.appendChild(el('em', null, x.pct + '%'));
+			build.appendChild(b);
+		});
+		if (build.childNodes.length) { var bh = el('h5', 'e7rta-hd-h5', T('hp.build')); f4.appendChild(bh); f4.appendChild(build); }
 
+		d.appendChild(grid);
 		return d;
 	}
 
@@ -681,21 +1017,73 @@
 		return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
 	}
 
+	/* Match history: a filter bar (result, pick order, hero) with a live record for the filtered set,
+	   then the matches grouped by day — each day headed by its record and net points. */
 	function matchesTab(host) {
 		var all = state.view.series;
 		if (!all.length) { host.appendChild(el('p', 'e7rta-sub', T('match.none'))); return; }
+		var run = [], k = 0;   // the win streak each match extends (oldest -> newest)
+		all.forEach(function (r) { k = r.win ? k + 1 : 0; run.push(k); });
+		var f = state.matchFilter || (state.matchFilter = { res: 'all', pick: 'all', hero: '' });
 
-		var head = el('div', 'e7rta-hsection');
-		head.appendChild(el('h4', 'e7rta-h4', T('tab.matches')));
-		head.appendChild(el('p', 'e7rta-sub', T('match.order', { n: all.length })));
-		host.appendChild(head);
+		var bar = el('div', 'e7rta-mfilter');
+		var seg = function (key, opts) {
+			var g = el('div', 'e7rta-seg e7rta-seg--sm');
+			opts.forEach(function (o) {
+				var b = el('button', null, o[1]); b.type = 'button';
+				b.setAttribute('aria-pressed', String(f[key] === o[0]));
+				b.addEventListener('click', function () { f[key] = o[0]; state.matchShown = MATCH_PAGE; renderTab(); });
+				g.appendChild(b);
+			});
+			return g;
+		};
+		bar.appendChild(seg('res', [['all', T('mf.all')], ['win', T('match.win')], ['loss', T('match.loss')]]));
+		bar.appendChild(seg('pick', [['all', T('mf.anyPick')], ['me', T('match.firstPick')], ['opp', T('match.secondPick')]]));
+		var sel = el('select', 'e7rta-mselect');
+		var o0 = el('option', null, T('mf.anyHero')); o0.value = ''; sel.appendChild(o0);
+		state.view.heroes.filter(function (h) { return h.games > 0; }).forEach(function (h) {
+			var o = el('option', null, h.name + ' · ' + h.games); o.value = h.code; if (f.hero === h.code) o.selected = true; sel.appendChild(o);
+		});
+		sel.addEventListener('change', function () { f.hero = sel.value; state.matchShown = MATCH_PAGE; renderTab(); });
+		bar.appendChild(sel);
 
-		var list = el('div', 'e7rta-matches');
-		var shown = Math.min(state.matchShown, all.length);
-		for (var i = all.length - 1; i >= all.length - shown; i--) list.appendChild(matchRow(all[i]));
-		host.appendChild(list);
+		var list = [];
+		all.forEach(function (r, i) {
+			if (f.res === 'win' && !r.win) return;
+			if (f.res === 'loss' && r.win) return;
+			if (f.pick !== 'all' && r.fp !== f.pick) return;
+			if (f.hero && (r.playedCodes || []).indexOf(f.hero) < 0) return;
+			list.push({ r: r, streak: run[i] });
+		});
+		list.reverse();
+		var w = list.filter(function (x) { return x.r.win; }).length;
+		var sum = el('span', 'e7rta-mfilter-sum');
+		sum.appendChild(el('b', null, w + '–' + (list.length - w)));
+		sum.appendChild(document.createTextNode(' ' + T('mf.summary', { n: list.length, pct: list.length ? Math.round((100 * w) / list.length) : 0 })));
+		bar.appendChild(sum);
+		host.appendChild(bar);
+		if (!list.length) { host.appendChild(el('p', 'e7rta-sub e7rta-mempty', T('mf.none'))); return; }
 
-		var left = all.length - shown;
+		var byDay = {};
+		list.forEach(function (x) { var d = new Date(x.r.t).toDateString(); (byDay[d] || (byDay[d] = [])).push(x); });
+		var wrap = el('div', 'e7rta-matches'), shown = list.slice(0, state.matchShown), day = null;
+		shown.forEach(function (x) {
+			var d = new Date(x.r.t).toDateString();
+			if (d !== day) {
+				day = d;
+				var items = byDay[d], dw = items.filter(function (y) { return y.r.win; }).length;
+				var net = items.reduce(function (s, y) { return s + y.r.delta; }, 0);
+				var head = el('div', 'e7rta-mday');
+				head.appendChild(el('span', 'e7rta-mday-date', new Date(x.r.t).toLocaleDateString(localeOf(), { weekday: 'short', month: 'short', day: 'numeric' })));
+				head.appendChild(el('span', 'e7rta-mday-line'));
+				head.appendChild(el('span', 'e7rta-mday-rec', dw + '–' + (items.length - dw)));
+				head.appendChild(el('span', 'e7rta-mday-net ' + (net >= 0 ? 'e7rta-pos' : 'e7rta-neg'), signed(net)));
+				wrap.appendChild(head);
+			}
+			wrap.appendChild(matchRow(x.r, x.streak));
+		});
+		host.appendChild(wrap);
+		var left = list.length - shown.length;
 		if (left > 0) {
 			var more = el('button', 'e7rta-more', T('match.more') + ' (' + left + ')');
 			more.type = 'button';
@@ -730,47 +1118,48 @@
 		bindTip(im, function () { return '<b>' + label + '</b>'; });
 		return im;
 	}
-	function heroStatCard(row) {
-		var c = el('div', 'e7rta-hstat' + (row.banned ? ' e7rta-hstat--ban' : '') + (row.mvp ? ' e7rta-hstat--mvp' : ''));
+	/** One hero's line in the expanded match: who, gear, then dealt / taken / healed as bars scaled to
+	    the largest value across BOTH teams in this match, so the cards compare at a glance. */
+	function heroStatCard(row, mx) {
+		var c = el('div', 'e7rta-hstat' + (row.mvp ? ' e7rta-hstat--mvp' : ''));
 		var top = el('div', 'e7rta-hstat-top');
 		top.appendChild(icon(row.portrait, row.name, 'e7rta-hstat-img'));
 		var who = el('div', 'e7rta-hstat-who');
-		who.appendChild(el('span', 'e7rta-hstat-name', row.name));
+		var nm = el('span', 'e7rta-hstat-name', row.name);
+		if (row.mvp) nm.appendChild(el('em', 'e7rta-hstat-mvp', 'MVP'));
+		who.appendChild(nm);
 		var tags = [];
-		if (row.level) tags.push(T('match.levelN', { n: row.level }));
-		if (row.mvp) tags.push('MVP');
-		tags.push(row.position >= 1 && row.position <= 4 ? T('match.slotN', { n: slotName(row.position) }) : T('match.banned'));
+		if (row.position >= 1 && row.position <= 4) tags.push(T('match.slotN', { n: slotName(row.position) }));
+		if (row.kills) tags.push(T('d.kills') + ' ' + row.kills);
+		if (row.respawn) tags.push(T('d.respawns') + ' ' + row.respawn);
 		who.appendChild(el('span', 'e7rta-hstat-tags', tags.join(' · ')));
 		top.appendChild(who);
-		top.appendChild(el('span', 'e7rta-hstat-score', fmtInt(row.mvpPoint)));
+		var gear = el('span', 'e7rta-hstat-gear');
+		(row.setIcons || []).forEach(function (s) { gear.appendChild(gearIcon(s.icon, s.name)); });
+		if (row.artifactIco) gear.appendChild(gearIcon(row.artifactIco, row.artifactName || row.artifact));
+		top.appendChild(gear);
 		c.appendChild(top);
-
-		if (!row.banned) {
-			/* one cell per stat in a two-column grid, with the gear tucked into the last cell —
-			   keeps the card three rows tall instead of six */
-			var stats = el('div', 'e7rta-hstat-stats');
-			[[T('d.dmg'), row.damage], [T('d.taken'), row.taken], [T('d.heal'), row.recovery], [T('d.respawns'), row.respawn], [T('d.kills'), row.kills]].forEach(function (p) {
-				var cell = el('span', 'e7rta-hstat-stat');
-				cell.appendChild(el('i', null, p[0]));
-				cell.appendChild(el('b', null, fmtInt(p[1])));
-				stats.appendChild(cell);
-			});
-			var gear = el('span', 'e7rta-hstat-gear');
-			(row.setIcons || []).forEach(function (s) { gear.appendChild(gearIcon(s.icon, s.name)); });
-			if (row.artifactIco) gear.appendChild(gearIcon(row.artifactIco, row.artifactName || row.artifact));
-			if (gear.childNodes.length) stats.appendChild(gear);
-			c.appendChild(stats);
-		}
+		var bars = el('div', 'e7rta-hbars');
+		[['dmg', T('d.dmg'), row.damage, mx.dmg], ['taken', T('d.taken'), row.taken, mx.taken], ['heal', T('d.heal'), row.recovery, mx.heal]].forEach(function (b) {
+			var line = el('div', 'e7rta-hbar e7rta-hbar--' + b[0]);
+			line.appendChild(el('span', 'e7rta-hbar-k', b[1]));
+			var tr = el('span', 'e7rta-hbar-track'), fi = el('i');
+			fi.style.width = (b[3] ? Math.max(b[2] ? 2 : 0, Math.round((100 * b[2]) / b[3])) : 0) + '%';
+			tr.appendChild(fi); line.appendChild(tr);
+			line.appendChild(el('span', 'e7rta-hbar-v', fmtInt(b[2])));
+			bars.appendChild(line);
+		});
+		c.appendChild(bars);
 		bindTip(c, heroTip(row));
 		return c;
 	}
 	/** A side's heroes as a stack of performance cards. */
-	function cardColumn(rows, label) {
+	function cardColumn(rows, label, mx) {
 		var box = el('div', 'e7rta-mcol');
 		box.appendChild(el('h6', 'e7rta-team-title', label));
 		var cards = el('div', 'e7rta-mcards');
 		// a banned hero never took a turn, so it gets no performance card
-		rows.filter(function (row) { return !row.banned; }).forEach(function (row) { cards.appendChild(heroStatCard(row)); });
+		rows.filter(function (row) { return !row.banned; }).forEach(function (row) { cards.appendChild(heroStatCard(row, mx)); });
 		box.appendChild(cards);
 		return box;
 	}
@@ -806,55 +1195,74 @@
 		return wrap;
 	}
 
-	/** Middle column: the match metadata and pre-bans on top, then formations, bans and the gauge. */
+	/** Middle column: the draft as it happened, the formation, the tale of the tape and the gauge. */
 	function midColumn(r) {
 		var box = el('div', 'e7rta-mmid');
-
-		var meta = el('div', 'e7rta-mmeta');
-		var top = el('div', 'e7rta-mmeta-top');
-		top.appendChild(el('span', 'e7rta-mmeta-res', r.win ? T('match.win') : T('match.loss')));
-		top.appendChild(el('span', 'e7rta-mmeta-delta', signed(r.delta)));
-		top.appendChild(el('span', 'e7rta-mmeta-score', T('match.scoreLine', { from: r.before, to: r.score }) + (r.rank ? ' · ' + cap(r.rank) : '')));
-		meta.appendChild(top);
-		meta.appendChild(el('span', 'e7rta-mmeta-when', agoOf(r.t) + ' · ' + fmtDateTime(r.t)));
-
-		var chips = el('div', 'e7rta-mmeta-chips');
-		if (r.turns != null) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('match.turnsN', { n: r.turns })));
-		if (r.seconds != null) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('match.timeN', { t: fmtClock(r.seconds) })));
-		// the draft has exactly two roles — first pick and second pick — so state which one we hold
-		var fpChip = el('span', 'e7rta-mmeta-chip' + (r.fp === 'me' ? ' e7rta-mmeta-chip--ours' : ''),
-			T('match.you') + ': ' + (r.fp === 'me' ? T('match.firstPick') : T('match.secondPick')));
-		chips.appendChild(fpChip);
-		if (r.openingRule) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('rule.' + r.openingRule)));
-		meta.appendChild(chips);
-
-		var players = el('div', 'e7rta-mplayers');
-		players.appendChild(el('span', null, T('match.you')));
-		players.appendChild(el('span', null, (r.foeNick ? T('banner.player', { n: r.foeNick }) : T('match.opponent')) + (r.foeWorld ? ' · ' + String(r.foeWorld).replace(/^world_/, '') : '')));
-		meta.appendChild(players);
-
-		var pre = prebanStrip(r);
-		if (pre) meta.appendChild(pre);
-		box.appendChild(meta);
-
+		box.appendChild(draftTimeline(r));
 		var form = el('div', 'e7rta-mform');
 		form.appendChild(formationHalf(r.myRows, false));
 		form.appendChild(el('span', 'e7rta-mform-vs', T('match.vs')));
 		form.appendChild(formationHalf(r.foeRows, true));
 		box.appendChild(form);
-
-		var mine = sideBans(r.myRows), theirs = sideBans(r.foeRows);
-		if (mine.length || theirs.length) {
-			// same three columns as the formation, so each ban sits under its own side
-			var bans = el('div', 'e7rta-mbans');
-			bans.appendChild(mine.length ? banChips(mine, false) : el('span'));
-			bans.appendChild(el('span'));
-			bans.appendChild(theirs.length ? banChips(theirs, true) : el('span'));
-			box.appendChild(bans);
-		}
-
+		box.appendChild(taleOfTape(r));
 		var gauge = energyGauge(r);
 		if (gauge) box.appendChild(gauge);
+		return box;
+	}
+
+	/* The draft in order. RTA picks go 1-2-2-2-2-1: the first-pick side takes overall picks 1,4,5,8,9
+	   and the other side 2,3,6,7,10. Each side's own pick_order maps onto that sequence. Pre-bans lead,
+	   the protected (3rd) pick wears a lock, and the post-banned hero is struck out. */
+	var FP_SEQ = { 1: 1, 2: 4, 3: 5, 4: 8, 5: 9 }, SP_SEQ = { 1: 2, 2: 3, 3: 6, 4: 7, 5: 10 };
+	function draftTimeline(r) {
+		var box = el('div', 'e7rta-draft');
+		box.appendChild(el('h6', 'e7rta-team-title', T('md.draft')));
+		var meFirst = r.fp === 'me', picks = [];
+		r.myRows.forEach(function (x) { if (x.slot >= 1 && x.slot <= 5) picks.push({ row: x, mine: true, at: (meFirst ? FP_SEQ : SP_SEQ)[x.slot] }); });
+		r.foeRows.forEach(function (x) { if (x.slot >= 1 && x.slot <= 5) picks.push({ row: x, mine: false, at: (meFirst ? SP_SEQ : FP_SEQ)[x.slot] }); });
+		picks.sort(function (a, b) { return a.at - b.at; });
+		var line = el('div', 'e7rta-draft-line');
+		var pre = (r.prebanRows || []).map(function (p) { return { p: p, mine: true }; }).concat((r.foePrebanRows || []).map(function (p) { return { p: p, mine: false }; }));
+		if (pre.length) {
+			var pb = el('div', 'e7rta-draft-pre');
+			pre.forEach(function (x) {
+				var c = el('span', 'e7rta-dpick e7rta-dpick--pre' + (x.mine ? ' e7rta-dpick--me' : ' e7rta-dpick--foe'));
+				c.appendChild(icon(x.p.portrait, x.p.name, 'e7rta-dpick-img'));
+				bindTip(c, function () { return '<b>' + x.p.name + '</b><br>' + T('match.prebans') + ' · ' + (x.mine ? T('match.you') : T('match.opponent')); });
+				pb.appendChild(c);
+			});
+			line.appendChild(pb);
+			line.appendChild(el('span', 'e7rta-draft-sep'));
+		}
+		picks.forEach(function (x) {
+			var c = el('span', 'e7rta-dpick' + (x.mine ? ' e7rta-dpick--me' : ' e7rta-dpick--foe') + (x.row.banned ? ' e7rta-dpick--ban' : '') + (x.row.slot === 3 ? ' e7rta-dpick--lock' : ''));
+			c.appendChild(icon(x.row.portrait, x.row.name, 'e7rta-dpick-img'));
+			c.appendChild(el('i', 'e7rta-dpick-n', String(x.at)));
+			bindTip(c, function () {
+				return '<b>' + x.at + '. ' + x.row.name + '</b><br>' + (x.mine ? T('match.you') : T('match.opponent')) +
+					(x.row.slot === 3 ? ' · ' + T('md.protected') : '') + (x.row.banned ? ' · ' + T('match.banned') : '');
+			});
+			line.appendChild(c);
+		});
+		box.appendChild(line);
+		return box;
+	}
+
+	/* Team totals, mirrored: your bar grows left, theirs right, both against the larger of the two. */
+	function taleOfTape(r) {
+		var box = el('div', 'e7rta-tape');
+		box.appendChild(el('h6', 'e7rta-team-title', T('md.tape')));
+		var tot = function (rows, k) { return rows.filter(function (x) { return !x.banned; }).reduce(function (s, x) { return s + (x[k] || 0); }, 0); };
+		[['d.dmg', 'damage'], ['d.taken', 'taken'], ['d.heal', 'recovery'], ['d.kills', 'kills']].forEach(function (m) {
+			var a = tot(r.myRows, m[1]), b = tot(r.foeRows, m[1]), mx = Math.max(a, b) || 1;
+			var row = el('div', 'e7rta-tape-row');
+			row.appendChild(el('span', 'e7rta-tape-v' + (a >= b && a ? ' e7rta-tape-v--lead' : ''), fmtInt(a)));
+			var l = el('span', 'e7rta-tape-bar e7rta-tape-bar--me'), li = el('i'); li.style.width = Math.round((100 * a) / mx) + '%'; l.appendChild(li); row.appendChild(l);
+			row.appendChild(el('span', 'e7rta-tape-k', T(m[0])));
+			var rr = el('span', 'e7rta-tape-bar e7rta-tape-bar--foe'), ri = el('i'); ri.style.width = Math.round((100 * b) / mx) + '%'; rr.appendChild(ri); row.appendChild(rr);
+			row.appendChild(el('span', 'e7rta-tape-v' + (b > a ? ' e7rta-tape-v--lead' : ''), fmtInt(b)));
+			box.appendChild(row);
+		});
 		return box;
 	}
 
@@ -910,9 +1318,10 @@
 		return box;
 	}
 
-	function matchRow(r) {
+	function matchRow(r, streak) {
 		var open = state.matchOpen === r.seq;
-		var card = el('div', 'e7rta-match ' + (r.win ? 'e7rta-match--win' : 'e7rta-match--loss') + (open ? ' e7rta-match--open' : ''));
+		var hot = streak >= 3;
+		var card = el('div', 'e7rta-match ' + (r.win ? 'e7rta-match--win' : 'e7rta-match--loss') + (hot ? ' e7rta-match--hot' : '') + (open ? ' e7rta-match--open' : ''));
 		var head = el('button', 'e7rta-match-head');
 		head.type = 'button';
 		head.setAttribute('aria-expanded', String(open));
@@ -921,6 +1330,7 @@
 		var badge = el('div', 'e7rta-match-badge');
 		badge.appendChild(el('span', 'e7rta-match-res', r.win ? T('match.win') : T('match.loss')));
 		badge.appendChild(el('span', 'e7rta-match-delta', signed(r.delta)));
+		if (hot) badge.appendChild(el('span', 'e7rta-match-streak', T('match.streak', { n: streak })));
 		head.appendChild(badge);
 
 		var strip = el('div', 'e7rta-mstrip');
@@ -958,14 +1368,32 @@
 
 	function matchDetail(r) {
 		var d = el('div', 'e7rta-mdetail');
+		/* header band: the result, the points, where it left you, and the facts */
+		var hdr = el('div', 'e7rta-mhdr');
+		var res = el('div', 'e7rta-mhdr-res');
+		res.appendChild(el('span', 'e7rta-mhdr-word', r.win ? T('match.win') : T('match.loss')));
+		res.appendChild(el('span', 'e7rta-mhdr-delta', signed(r.delta)));
+		hdr.appendChild(res);
+		var mid = el('div', 'e7rta-mhdr-mid');
+		mid.appendChild(el('span', 'e7rta-mhdr-score', r.before + ' → ' + r.score + (r.rank ? ' · ' + cap(r.rank) : '')));
+		var chips = el('div', 'e7rta-mmeta-chips');
+		if (r.turns != null) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('match.turnsN', { n: r.turns })));
+		if (r.seconds != null) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('match.timeN', { t: fmtClock(r.seconds) })));
+		chips.appendChild(el('span', 'e7rta-mmeta-chip e7rta-mmeta-chip--ours', r.fp === 'me' ? T('match.firstPick') : T('match.secondPick')));
+		if (r.openingRule) chips.appendChild(el('span', 'e7rta-mmeta-chip', T('rule.' + r.openingRule)));
+		mid.appendChild(chips);
+		hdr.appendChild(mid);
+		hdr.appendChild(el('span', 'e7rta-mhdr-when', fmtDateTime(r.t) + (r.foeNick ? ' · ' + T('banner.player', { n: r.foeNick }) : '') + (r.foeWorld ? ' · ' + String(r.foeWorld).replace(/^world_/, '') : '')));
+		d.appendChild(hdr);
 
-		/* three columns: your cards, the match itself (metadata + formation + gauge), their cards */
+		var live = r.myRows.concat(r.foeRows).filter(function (x) { return !x.banned; });
+		var mx = { dmg: 0, taken: 0, heal: 0 };
+		live.forEach(function (x) { mx.dmg = Math.max(mx.dmg, x.damage || 0); mx.taken = Math.max(mx.taken, x.taken || 0); mx.heal = Math.max(mx.heal, x.recovery || 0); });
 		var body = el('div', 'e7rta-mbody');
-		body.appendChild(cardColumn(r.myRows, T('match.myTeam')));
+		body.appendChild(cardColumn(r.myRows, T('match.myTeam'), mx));
 		body.appendChild(midColumn(r));
-		body.appendChild(cardColumn(r.foeRows, T('match.foeTeam')));
+		body.appendChild(cardColumn(r.foeRows, T('match.foeTeam'), mx));
 		d.appendChild(body);
-
 		return d;
 	}
 
@@ -973,177 +1401,102 @@
 		var v = state.view;
 		var heroes = v.heroes.filter(function (h) { return h.games > 0; });
 
-		// row 1 — stacked win/loss columns (expands to fit, scrolls only when it overflows)
-		var s1 = el('div', 'e7rta-hsection');
-		s1.appendChild(el('h4', 'e7rta-h4', T('hero.byRecord')));
-		var scroll = el('div', 'e7rta-scroll');
-		var inner = el('div', 'e7rta-scroll-inner');
-		inner.style.minWidth = (heroes.length * 34) + 'px';
-		inner.style.height = '296px';
-		var cv1 = el('canvas'); cv1.id = 'e7rta-c-heroes';
-		inner.appendChild(cv1); scroll.appendChild(inner); s1.appendChild(scroll);
-		host.appendChild(s1);
+		// row 1 — the podium: your three most-played heroes (3+ games), the trophy shelf of the tab
+		var tableHost = el('div');
+		tableHost.id = 'e7rta-hero-table';
+		var sig = heroes.filter(function (h) { return h.games >= 3; }).slice().sort(function (a, b) { return (b.games - a.games) || (b.winRate - a.winRate); }).slice(0, 3);
+		if (sig.length) {
+			var s1 = el('div', 'e7rta-hsection');
+			var h4 = el('h4', 'e7rta-h4 e7rta-h4--split');
+			h4.appendChild(el('span', null, T('hero.signature')));
+			h4.appendChild(el('em', null, T('hero.signatureNote')));
+			s1.appendChild(h4);
+			var pod = el('div', 'e7rta-podium');
+			sig.forEach(function (h, i) { pod.appendChild(signatureCard(h, i, function () { openHero(h.code, tableHost, heroes); })); });
+			s1.appendChild(pod);
+			host.appendChild(s1);
+		}
 
 		// row 2 — ledger table with an expanding per-hero panel
 		var s3 = el('div', 'e7rta-hsection');
 		s3.appendChild(el('h4', 'e7rta-h4', T('hero.ledger')));
-		var tableHost = el('div');
-		tableHost.id = 'e7rta-hero-table';
 		s3.appendChild(tableHost);
 		host.appendChild(s3);
 		buildHeroTable(tableHost, heroes);
-
-		// charts (images first, so the portrait plugin can draw them)
-		registerPortraitPlugin();
-		preloadPortraits(heroes, function (cache) {
-			IMGS = cache;
-			make('e7rta-c-heroes', heroChartCfg(heroes));
-			scheduleFlush();
-		});
+		countUp(host);
 	}
 
-	/** Per-hero pick position: bar LENGTH is the number of games drafted in that slot. */
-	function hdSlotsCfg(h) {
-		return {
-			type: 'bar',
-			data: {
-				labels: h.slots.map(function (s) { return slotName(s.slot); }),
-				datasets: [
-					{ label: 'Won', data: h.slots.map(function (s) { return s.wins; }), backgroundColor: COL.win, stack: 's', borderRadius: 3 },
-					{ label: 'Lost', data: h.slots.map(function (s) { return s.losses; }), backgroundColor: COL.loss, stack: 's', borderRadius: 3 }
-				]
-			},
-			options: {
-				indexAxis: 'y',
-				plugins: {
-					tooltip: {
-						/* nearest + intersect resolves one segment, so this tooltip was never duplicated —
-						   do NOT switch to index mode here: on a horizontal chart it resolves the index
-						   from x, which pins the tooltip to a single slot. */
-						callbacks: {
-							label: function (c) {
-								var s = h.slots[c.dataIndex];
-								return T('hero.slotTip', { games: s.games, pct: s.winRate, w: s.wins, l: s.losses });
-							}
-						}
-					}
-				},
-				scales: {
-					x: axis({ stacked: true, ticks: { color: COL.faint, font: { size: 10 }, precision: 0 }, title: { display: true, text: T('hero.slotsAxis'), color: COL.faint, font: { size: 10 } } }),
-					y: axis({ stacked: true, grid: { display: false } })
-				}
-			}
-		};
-	}
-	function hdFpCfg(h) {
-		return {
-			type: 'bar',
-			data: { labels: [T('hero.firstPick'), T('hero.secondPick')], datasets: [{ data: [h.firstPickWinRate, h.secondPickWinRate], backgroundColor: [COL.accent, COL.faint], borderRadius: 4, barPercentage: 0.6 }] },
-			options: {
-				indexAxis: 'y',
-				plugins: {
-					tooltip: {
-						callbacks: {
-							label: function (c) {
-								var g = c.dataIndex === 0 ? h.firstPickGames : h.secondPickGames;
-								return T('hero.fpTip', { pct: c.raw, games: g });
-							}
-						}
-					}
-				},
-				scales: { x: axis({ min: 0, max: 100, ticks: { color: COL.faint, font: { size: 10 }, callback: function (x) { return x + '%'; } } }), y: axis({ grid: { display: false } }) }
-			}
-		};
+	function openHero(code, tableHost, heroes) {
+		state.heroOpen = code;
+		buildHeroTable(tableHost, heroes);
+		var row = tableHost.querySelector('.e7rta-hrow[aria-expanded="true"]');
+		if (row && row.scrollIntoView) row.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
 	}
 
-
-	/** Who this hero gets drafted alongside: bar length is the games together, the split is the
-	    record. Portraits label the rows, drawn by the shared e7rtaPortraits plugin. */
-	function hdCompCfg(h) {
-		var cs = h.companions || [];
-		return {
-			type: 'bar',
-			data: {
-				labels: cs.map(function (c) { return c.name; }),
-				datasets: [
-					{ label: 'Won', data: cs.map(function (c) { return c.wins; }), backgroundColor: COL.win, stack: 'c', borderRadius: 2, barPercentage: 0.34, categoryPercentage: 0.92 },
-					{ label: 'Lost', data: cs.map(function (c) { return c.games - c.wins; }), backgroundColor: COL.loss, stack: 'c', borderRadius: 2, barPercentage: 0.34, categoryPercentage: 0.92 }
-				]
-			},
-			options: {
-				indexAxis: 'y',
-				interaction: { mode: 'index', intersect: false },
-				plugins: {
-					e7rtaPortraits: { codes: cs.map(function (c) { return c.code; }) },
-					tooltip: {
-						/* one entry only: the two datasets are halves of the same bar, so printing the
-						   record per dataset shows the same lines twice */
-						filter: function (item) { return item.datasetIndex === 0; },
-						callbacks: {
-							title: function (c) { return cs[c[0].dataIndex].name; },
-							label: function (c) {
-								var k = cs[c.dataIndex];
-								return [T('hero.compTip', { games: k.games, pct: k.winRate }), T('hero.split', { w: k.wins, l: k.games - k.wins })];
-							}
-						}
-					}
-				},
-				scales: {
-					x: axis({ stacked: true, ticks: { color: COL.faint, font: { size: 10 }, precision: 0 } }),
-					/* the tick text is hidden, but the axis keeps a fixed width so the portraits get a gutter */
-					y: axis({ stacked: true, grid: { display: false }, ticks: { display: false }, afterFit: function (sc) { sc.width = 30; } })
-				}
-			}
-		};
+	/** One podium card: portrait, the win rate as the card's hero figure, the record as a thin bar. */
+	function signatureCard(h, i, onOpen) {
+		var c = el('button', 'e7rta-sig' + (i === 0 ? ' e7rta-sig--top' : ''));
+		c.type = 'button';
+		c.appendChild(el('span', 'e7rta-sig-rank', '#' + (i + 1)));
+		var face = el('div', 'e7rta-sig-face');
+		face.appendChild(icon(h.portrait, h.name, 'e7rta-sig-img'));
+		c.appendChild(face);
+		var body = el('div', 'e7rta-sig-body');
+		body.appendChild(el('strong', 'e7rta-sig-name', h.name));
+		var fig = el('span', 'e7rta-sig-v', h.winRate + '%');
+		fig.setAttribute('data-count', String(h.winRate)); fig.setAttribute('data-suf', '%');
+		body.appendChild(fig);
+		body.appendChild(el('span', 'e7rta-sig-k', T('d.winShort')));
+		body.appendChild(wlBar(h.wins, h.games - h.wins, 1));
+		var facts = el('div', 'e7rta-sig-facts');
+		[[T('hero.split', { w: h.wins, l: h.games - h.wins })], ['MVP ' + h.mvpRate + '%'], [signed(h.avgDelta) + ' ' + T('unit.pts')]].forEach(function (f) { facts.appendChild(el('span', null, f[0])); });
+		body.appendChild(facts);
+		c.appendChild(body);
+		c.addEventListener('click', onOpen);
+		return c;
 	}
 
-
-	function heroChartCfg(heroes) {
-		return {
-			type: 'bar',
-			data: {
-				labels: heroes.map(function (h) { return h.name; }),
-				datasets: [
-					{ label: 'Wins', data: heroes.map(function (h) { return h.wins; }), backgroundColor: COL.win, stack: 's', borderRadius: 3, barPercentage: 0.72, categoryPercentage: 0.86 },
-					{ label: 'Losses', data: heroes.map(function (h) { return h.games - h.wins; }), backgroundColor: COL.loss, stack: 's', borderRadius: 3, barPercentage: 0.72, categoryPercentage: 0.86 }
-				]
-			},
-			options: {
-				layout: { padding: { bottom: 40 } },
-				interaction: { mode: 'index', intersect: false },
-				plugins: {
-					e7rtaPortraits: { codes: heroes.map(function (h) { return h.code; }) },
-					tooltip: {
-						/* one entry only: Wins and Losses are two halves of one bar, so printing the
-						   record once per dataset shows the exact same three lines twice */
-						filter: function (item) { return item.datasetIndex === 0; },
-						callbacks: {
-							title: function (c) { return heroes[c[0].dataIndex].name; },
-							label: function (c) {
-								var h = heroes[c.dataIndex];
-								var lines = [T('hero.record', { games: h.games, pct: h.winRate }), T('hero.split', { w: h.wins, l: h.games - h.wins })];
-								if (h.avgDamage != null) lines.push(T('hero.avgLine', { dmg: fmtInt(h.avgDamage), pts: signed(h.avgDelta) }));
-								return lines;
-							}
-						}
-					}
-				},
-				scales: {
-					x: axis({ stacked: true, grid: { display: false }, ticks: { display: false } }),
-					y: axis({ stacked: true, ticks: { color: COL.faint, font: { size: 10 }, precision: 0 } })
-				}
-			}
-		};
+	/** Thin segmented win/loss bar, no text: the figures beside it carry the numbers. `scale` is the
+	    bar's share of its track (games / most games in the table), so rows compare by length. */
+	function wlBar(w, l, scale) {
+		var bar = el('span', 'e7rta-wl');
+		var inner = el('span', 'e7rta-wl-in');
+		inner.style.width = Math.max(4, Math.round(100 * scale)) + '%';
+		var n = w + l;
+		if (w) { var a = el('i', 'e7rta-wl-w'); a.style.flexGrow = String(w); inner.appendChild(a); }
+		if (l) { var b = el('i', 'e7rta-wl-l'); b.style.flexGrow = String(l); inner.appendChild(b); }
+		bar.appendChild(inner);
+		bar.setAttribute('aria-label', w + '–' + l);
+		bar.title = n ? (w + '–' + l) : '';
+		return bar;
 	}
+
 	function buildHeroTable(host, heroes) {
 		clear(host);
 		var wrap = el('div', 'e7rta-tablewrap');
 		var tbl = el('table', 'e7rta-ledger');
 		var thead = el('thead'); var tr = el('tr');
-		[T('t.hero'), T('t.games'), T('t.winPct'), T('t.mvpPct'), T('t.avgDmg'), T('t.avgTaken'), T('t.avgHeal'), T('t.kills'), T('t.slot'), T('t.cr'), T('t.sets'), T('t.artifact')].forEach(function (h) { tr.appendChild(el('th', null, h)); });
+		/* sortable: click a numeric header to sort by it, click again to flip; the active one shows ▾/▴ */
+		var hs = state.heroSort;
+		[[T('t.hero')], [T('t.games'), 'games'], [T('t.winPct'), 'winRate'], [T('t.mvpPct'), 'mvpRate'], [T('t.avgDmg'), 'avgDamage'], [T('t.avgTaken'), 'avgDamageTaken'], [T('t.avgHeal'), 'avgRecovery'], [T('t.kills'), 'avgKills'], [T('t.slot')], [T('t.cr'), 'avgCR'], [T('t.sets')], [T('t.artifact')]].forEach(function (c) {
+			var th = el('th', c[1] ? 'e7rta-sortable' : null, c[0]);
+			if (c[1]) {
+				var on = hs && hs.key === c[1];
+				if (on) { th.classList.add('e7rta-sorted'); th.appendChild(el('i', null, hs.dir < 0 ? ' ▾' : ' ▴')); }
+				th.setAttribute('aria-sort', on ? (hs.dir < 0 ? 'descending' : 'ascending') : 'none');
+				th.tabIndex = 0;
+				var go = function () { state.heroSort = { key: c[1], dir: on ? -hs.dir : -1 }; buildHeroTable(host, heroes); };
+				th.addEventListener('click', go);
+				th.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+			}
+			tr.appendChild(th);
+		});
 		thead.appendChild(tr); tbl.appendChild(thead);
 		var tb = el('tbody');
-		heroes.forEach(function (h) {
+		var maxGames = heroes.reduce(function (m, h) { return Math.max(m, h.games); }, 1);
+		var rows = heroes.slice();
+		if (hs) rows.sort(function (a, b) { return hs.dir * (((a[hs.key] == null) ? -1 : a[hs.key]) - ((b[hs.key] == null) ? -1 : b[hs.key])); });
+		rows.forEach(function (h) {
 			var row = el('tr', 'e7rta-hrow');
 			row.tabIndex = 0;
 			row.setAttribute('role', 'button');
@@ -1153,7 +1506,13 @@
 			td0.appendChild(document.createTextNode(h.name));
 			row.appendChild(td0);
 			var best = h.slots.slice().sort(function (a, b) { return b.games - a.games; })[0];
-			[h.games, h.winRate + '%', h.mvpRate + '%', fmtInt(h.avgDamage), fmtInt(h.avgDamageTaken), fmtInt(h.avgRecovery), h.avgKills, best && best.games ? slotName(best.slot) + ' · ' + pctOf(best.games, h.games) + '%' : '—', h.avgCR == null ? '—' : String(h.avgCR)].forEach(function (t) { row.appendChild(el('td', null, String(t))); });
+			var gcell = el('td');
+			var gin = el('div', 'e7rta-gcell');
+			gin.appendChild(wlBar(h.wins, h.games - h.wins, h.games / maxGames));
+			gin.appendChild(el('b', null, String(h.games)));
+			gcell.appendChild(gin);
+			row.appendChild(gcell);
+			[h.winRate + '%', h.mvpRate + '%', fmtInt(h.avgDamage), fmtInt(h.avgDamageTaken), fmtInt(h.avgRecovery), h.avgKills, best && best.games ? slotName(best.slot) + ' · ' + pctOf(best.games, h.games) + '%' : '—', h.avgCR == null ? '—' : String(h.avgCR)].forEach(function (t) { row.appendChild(el('td', null, String(t))); });
 			var setCell = el('td', 'e7rta-iconcell');
 			setCell.appendChild(iconStrip(h.setsList, 3));
 			row.appendChild(setCell);
@@ -1172,25 +1531,7 @@
 			}
 		});
 		tbl.appendChild(tb); wrap.appendChild(tbl); host.appendChild(wrap);
-		if (state.heroOpen) {
-			var open = null;
-			for (var i = 0; i < heroes.length; i++) if (heroes[i].code === state.heroOpen) { open = heroes[i]; break; }
-			if (open) {
-				make('e7rta-c-hd-slots', hdSlotsCfg(open));
-				make('e7rta-c-hd-fp', hdFpCfg(open));
-				scheduleFlush();
-				if (open.companions && open.companions.length) {
-					// portraits first, so the plugin can draw them as the columns' labels
-					registerPortraitPlugin();
-					preloadPortraits(open.companions, function (cache) {
-						/* merge rather than assign: the heroes chart at the top of this tab shares the cache */
-						for (var k in cache) IMGS[k] = cache[k];
-						make('e7rta-c-hd-comp', hdCompCfg(open));
-						scheduleFlush();
-					});
-				}
-			}
-		}
+		if (state.heroOpen) countUp(host);
 	}
 	function pctOf(w, n) { return n ? Math.round((100 * w) / n) : 0; }
 
@@ -1206,69 +1547,91 @@
 		return out;
 	}
 
-	/** The selected session: journey and stats, plus the warm-up / fatigue curve. */
+	/* Sessions: a compact picker (net points per session, click to choose), then the chosen session told
+	   as a story — a summary panel beside a straight-line score track, and one card per game (result,
+	   points, your heroes with the MVP marked, turns and time; click a card to open that match) — and
+	   finally the warm-up curve across every session. */
 	function sessionsTab(host) {
-		var v = state.view;
-		var S = v.sessions;
-		var sel = S[state.session];
+		var v = state.view, S = v.sessions, sel = S[state.session];
 		if (!sel) { host.appendChild(el('p', 'e7rta-sub', T('sess.none'))); return; }
 
-		var s1 = el('div', 'e7rta-hsection');
-		s1.appendChild(el('h4', 'e7rta-h4', T('sess.header', { i: sel.i, n: S.length, date: fmtDate(sel.start), from: fmtTime(sel.start), to: fmtTime(sel.end) })));
-		var tiles = el('div', 'e7rta-sess-tiles');
-		[[T('sess.games'), sel.battles], [T('sess.record'), T('hero.split', { w: sel.wins, l: sel.losses })], [T('sess.winRate'), sel.winRate + '%'], [T('sess.net'), signed(sel.netDelta)], [T('sess.length'), T('sess.minutes', { n: sel.durationMin })], [T('sess.score'), sel.startScore + ' → ' + sel.endScore]]
-			.forEach(function (x) { tiles.appendChild(tile(x[0], x[1])); });
-		s1.appendChild(tiles);
-		var cw = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--sess');
-		var cv = el('canvas'); cv.id = 'e7rta-c-sess-journey';
-		cw.appendChild(cv); s1.appendChild(cw);
-		s1.appendChild(el('p', 'e7rta-sub', T('sess.scoreNote')));
-		host.appendChild(s1);
+		var s0 = el('div', 'e7rta-hsection');
+		s0.innerHTML = '<h4 class="e7rta-h4 e7rta-h4--split"><span>' + T('card.sessions') + '</span><em>' + T('sub.sessionsHint') + '</em></h4>' +
+			'<div class="e7rta-chips" id="e7rta-session-stats"></div><div class="e7rta-canvaswrap e7rta-canvaswrap--sessions"><canvas id="e7rta-c-sessions"></canvas></div><div class="e7rta-chips" id="e7rta-session-nav" hidden></div>';
+		host.appendChild(s0);
+		renderSessions();
 
-		var s2 = el('div', 'e7rta-hsection');
-		s2.appendChild(el('h4', 'e7rta-h4', T('hero.gameByGame')));
-		var strip = el('div', 'e7rta-strip');
-		sel.games.forEach(function (g, i) {
-			var cell = el('div', 'e7rta-cell ' + (g.win ? 'e7rta-cell--win' : 'e7rta-cell--loss'));
-			cell.setAttribute('role', 'listitem');
-			cell.innerHTML = '<span class="e7rta-cell-pts" aria-hidden="true">' + signed(g.delta) + '</span><span class="e7rta-cell-n" aria-hidden="true">' + (i + 1) + '</span><span class="e7rta-sr">' + T('sess.gameN', { n: i + 1 }) + ': ' + (g.win ? T('sess.playedWin') : T('sess.playedLoss')) + ', ' + signed(g.delta) + ' ' + T('sess.points') + '</span>';
-			bindTip(cell, (function (gg, ii) {
-				return function () {
-					return '<b>' + T('sess.gameN', { n: ii + 1 }) + '</b> ' + fmtTime(gg.t) + '<dl><dt>' + T('sess.result') + '</dt><dd>' + (gg.win ? T('sess.playedWin') : T('sess.playedLoss')) + '</dd><dt>' + T('sess.points') + '</dt><dd>' + signed(gg.delta) + '</dd><dt>' + T('sess.turns') + '</dt><dd>' + (gg.turns == null ? '—' : gg.turns) + '</dd><dt>' + T('sess.team') + '</dt><dd>' + (gg.played.join(', ') || '—') + '</dd></dl>';
-				};
-			})(g, i));
-			strip.appendChild(cell);
+		var story = el('div', 'e7rta-story');
+		/* summary panel */
+		var sum = el('div', 'e7rta-story-sum');
+		sum.appendChild(el('span', 'e7rta-story-k', T('sess.header', { i: sel.i, n: S.length, date: fmtDate(sel.start), from: fmtTime(sel.start), to: fmtTime(sel.end) })));
+		var big = el('div', 'e7rta-story-big');
+		big.appendChild(el('b', sel.netDelta >= 0 ? 'e7rta-pos' : 'e7rta-neg', signed(sel.netDelta)));
+		big.appendChild(el('span', null, T('sess.net')));
+		sum.appendChild(big);
+		var facts = el('div', 'e7rta-story-facts');
+		[[T('sess.record'), sel.wins + '–' + sel.losses], [T('sess.winRate'), sel.winRate + '%'], [T('sess.length'), T('sess.minutes', { n: sel.durationMin })], [T('sess.score'), sel.startScore + ' → ' + sel.endScore]].forEach(function (f) {
+			var c = el('div'); c.appendChild(el('span', null, f[0])); c.appendChild(el('b', null, f[1])); facts.appendChild(c);
 		});
-		s2.appendChild(strip);
-		host.appendChild(s2);
+		sum.appendChild(facts);
+		sum.appendChild(el('h5', 'e7rta-hd-h5', T('hero.usedThisSession')));
+		var hl = el('div', 'e7rta-story-heroes');
+		sel.heroes.slice().sort(function (a, b) { return (b.games - a.games) || (b.wins - a.wins); }).slice(0, 8).forEach(function (h) {
+			var c = el('div', 'e7rta-story-hero');
+			c.appendChild(icon(h.portrait, h.name, 'e7rta-story-hero-img'));
+			c.appendChild(el('span', 'e7rta-story-hero-name', h.name));
+			c.appendChild(el('b', null, h.wins + '–' + (h.games - h.wins)));
+			hl.appendChild(c);
+		});
+		sum.appendChild(hl);
+		story.appendChild(sum);
 
-		var s3 = el('div', 'e7rta-hsection');
-		s3.appendChild(el('h4', 'e7rta-h4', T('hero.usedThisSession')));
-		var hscroll = el('div', 'e7rta-scroll');
-		var hinner = el('div', 'e7rta-scroll-inner');
-		hinner.style.minWidth = (sel.heroes.length * 34) + 'px';
-		hinner.style.height = '240px';
-		var hcv = el('canvas'); hcv.id = 'e7rta-c-sess-heroes';
-		hinner.appendChild(hcv); hscroll.appendChild(hinner); s3.appendChild(hscroll);
-		s3.appendChild(el('p', 'e7rta-sub', T('hero.usedNote', { heroes: sel.heroes.length, games: sel.battles })));
-		host.appendChild(s3);
+		/* the track + the game cards */
+		var main = el('div', 'e7rta-story-main');
+		var cw = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--sess');
+		var cv = el('canvas'); cv.id = 'e7rta-c-sess-journey'; cw.appendChild(cv); main.appendChild(cw);
+		var bySeq = {};
+		v.series.forEach(function (r) { bySeq[r.seq] = r; });
+		var cards = el('div', 'e7rta-gcards');
+		sel.games.forEach(function (g, i) {
+			var r = bySeq[g.seq];
+			var c = el('button', 'e7rta-gcard ' + (g.win ? 'e7rta-gcard--win' : 'e7rta-gcard--loss'));
+			c.type = 'button';
+			var top = el('div', 'e7rta-gcard-top');
+			top.appendChild(el('span', 'e7rta-gcard-n', T('sess.gameN', { n: i + 1 })));
+			top.appendChild(el('b', 'e7rta-gcard-d', signed(g.delta)));
+			c.appendChild(top);
+			var team = el('div', 'e7rta-gcard-team');
+			(r ? r.myRows.filter(function (x) { return !x.banned; }) : []).forEach(function (x) {
+				var im = icon(x.portrait, x.name, 'e7rta-gcard-img' + (x.mvp ? ' e7rta-gcard-img--mvp' : ''));
+				team.appendChild(im);
+			});
+			c.appendChild(team);
+			c.appendChild(el('span', 'e7rta-gcard-meta', fmtTime(g.t) + (g.turns != null ? ' · ' + T('match.turnsN', { n: g.turns }) : '')));
+			c.addEventListener('click', function () {
+				state.tab = 'matches'; state.matchOpen = g.seq; state.matchFilter = null; state.matchShown = Math.max(state.matchShown, MATCH_PAGE);
+				buildTablist(); renderTab(); scheduleFlush();
+				var open = ROOT.querySelector('.e7rta-match--open');
+				if (open && open.scrollIntoView) open.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+			});
+			cards.appendChild(c);
+		});
+		main.appendChild(cards);
+		story.appendChild(main);
+		host.appendChild(story);
 
 		var s4 = el('div', 'e7rta-hsection');
-		s4.appendChild(el('h4', 'e7rta-h4', T('hero.warmup')));
+		var wh = el('h4', 'e7rta-h4 e7rta-h4--split');
+		wh.appendChild(el('span', null, T('hero.warmup')));
+		wh.appendChild(el('em', null, T('hero.warmupNote')));
+		s4.appendChild(wh);
 		var ww = el('div', 'e7rta-canvaswrap e7rta-canvaswrap--warmup');
 		var wc = el('canvas'); wc.id = 'e7rta-c-warmup';
 		ww.appendChild(wc); s4.appendChild(ww);
-		s4.appendChild(el('p', 'e7rta-sub', T('hero.warmupNote')));
 		host.appendChild(s4);
 
 		make('e7rta-c-sess-journey', sessJourneyCfg(sel));
 		make('e7rta-c-warmup', warmupChartCfg(v.byBucket));
-		registerPortraitPlugin();
-		preloadPortraits(sel.heroes, function (cache) {
-			IMGS = cache;
-			make('e7rta-c-sess-heroes', heroChartCfg(sel.heroes));
-			scheduleFlush();
-		});
 	}
 
 	function sessJourneyCfg(s) {
@@ -1278,7 +1641,7 @@
 				labels: s.games.map(function (_, i) { return i + 1; }),
 				datasets: [{
 					data: s.games.map(function (g) { return g.score; }),
-					borderColor: COL.accent, borderWidth: 2, pointRadius: 3.5, tension: 0.25, fill: false,
+					borderColor: COL.accent, borderWidth: 2, pointRadius: 4.5, pointHoverRadius: 6, tension: 0, fill: false,
 					pointBackgroundColor: s.games.map(function (g) { return g.win ? COL.win : COL.loss; }),
 					pointBorderColor: s.games.map(function (g) { return g.win ? COL.win : COL.loss; })
 				}]
@@ -1349,11 +1712,12 @@
 	   and 'empty' (nothing captured for this player). */
 	function setState(mode) {
 		renderChrome();
-		var rail = $('.e7rta-rail'), main = $('.e7rta-main'), tabs = $('.e7rta-tabs'),
+		var rail = $('.e7rta-rail'), main = $('.e7rta-main'), tabs = $('.e7rta-tabs'), hl = $('.e7rta-hl'),
 			emp = $('#e7rta-empty'), load = $('#e7rta-loading');
 		var showData = mode === 'data';
 		if (main) main.hidden = !showData;
 		if (tabs) tabs.hidden = !showData;
+		if (hl) hl.hidden = !showData;
 		if (emp) emp.hidden = mode !== 'empty';
 		if (load) load.hidden = mode !== 'loading';
 		if (rail) rail.hidden = mode === 'loading';   // the spinner takes the whole card
@@ -1375,39 +1739,241 @@
 		destroyCharts();
 		buildTablist();
 		renderTab();
-		renderRankPoints();
 		renderJourney();
 		renderFirstPick();
-		renderSessions();
+		renderHighlights();
 		scheduleFlush();
+		countUp();
+	}
+
+	/* ---------- the sky ----------
+	   Nebula: a WebGL fragment shader — domain-warped fractal noise (filaments, voids, dark dust lanes,
+	   glowing cores) coloured from the rank's accent, second colour and metal, rendered at half
+	   resolution (it's soft anyway) and animated very slowly; it pauses whenever the dashboard is
+	   hidden, and draws one still frame under reduced motion. Stars: a crisp 2D canvas drawn once per
+	   theme/size. Without WebGL the stars still render; the nebula is simply absent. */
+	function seeded(s) { return function () { s |= 0; s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+	function skyMarkup() {
+		return '<div class="e7rta-sky"><canvas class="e7rta-neb-gl"></canvas><canvas class="e7rta-stars"></canvas></div>';
+	}
+	var NEB = { gl: null, prog: null, u: {}, raf: 0, last: 0, t0: 0, cols: null, k: 1 };
+	/* Smooth simplex noise (Gustavson / Ashima, public domain) at high precision: value noise with a
+	   sine hash breaks into blocky, grid-aligned fragments, which is what made the old clouds look torn. */
+	var NEB_FS = [
+		'#ifdef GL_FRAGMENT_PRECISION_HIGH',
+		'precision highp float;',
+		'#else',
+		'precision mediump float;',
+		'#endif',
+		'uniform vec2 r; uniform float t; uniform vec3 c1, c2, c3; uniform float k;',
+		'vec3 perm(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }',
+		'float sn(vec2 v) {',
+		'  const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);',
+		'  vec2 i = floor(v + dot(v, C.yy)); vec2 x0 = v - i + dot(i, C.xx);',
+		'  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);',
+		'  vec4 x12 = x0.xyxy + C.xxzz; x12.xy -= i1; i = mod(i, 289.0);',
+		'  vec3 p = perm(perm(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));',
+		'  vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0); m = m * m; m = m * m;',
+		'  vec3 x = 2.0 * fract(p * C.www) - 1.0; vec3 h = abs(x) - 0.5; vec3 a0 = x - floor(x + 0.5);',
+		'  m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);',
+		'  vec3 g; g.x = a0.x * x0.x + h.x * x0.y; g.yz = a0.yz * x12.xz + h.yz * x12.yw;',
+		'  return 130.0 * dot(m, g); }',
+		'float fbm(vec2 p) { float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);',
+		'  for (int i = 0; i < 5; i++) { v += a * sn(p); p = m * p; a *= 0.5; } return v * 0.5 + 0.5; }',
+		/* low-detail fbm for the warp fields: high octaves there are what turn gas into marble veins */
+		'float fbl(vec2 p) { float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);',
+		'  for (int i = 0; i < 3; i++) { v += a * sn(p); p = m * p; a *= 0.5; } return v * 0.57 + 0.5; }',
+		'void main() {',
+		'  vec2 uv = gl_FragCoord.xy / r;',
+		'  vec2 p = vec2(uv.x * r.x / r.y, uv.y) * 1.5;',
+		'  float s = t * 0.006;',
+		'  vec2 q = vec2(fbl(p + vec2(0.0, s)), fbl(p + vec2(5.2, 1.3) - s));',
+		'  vec2 w = vec2(fbl(p + 1.6 * q + vec2(1.7, 9.2) + s), fbl(p + 1.6 * q + vec2(8.3, 2.8)));',
+		'  float d = fbm(p + 1.3 * w);',
+		'  float top = smoothstep(-0.05, 0.9, uv.y);',
+		'  float region = smoothstep(0.3, 0.75, fbm(p * 0.4 + vec2(3.1, 7.7)));',
+		'  float body = pow(smoothstep(0.24, 0.98, d), 1.35);',
+		'  float dens = body * top * (0.25 + 0.75 * region);',
+		'  dens *= 1.0 - 0.35 * smoothstep(0.42, 0.85, fbl(p * 1.1 + w + 11.0));',   /* soft dust lanes */
+		'  vec3 col = mix(c1, c2, smoothstep(0.3, 0.7, q.x));',
+		'  col = mix(col, c3, 0.5 * smoothstep(0.55, 0.9, w.y));',
+		'  float wash = smoothstep(0.35, 0.8, fbm(p * 0.6 - s)) * top * 0.26;',          /* continuous glow beneath */
+		'  vec3 o = col * (dens * 1.1 + wash) + c3 * pow(dens, 2.5) * 0.7;',
+		'  o += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;',   /* dither */
+		'  gl_FragColor = vec4(o * k, 1.0);',
+		'}'
+	].join('\n');
+	function rgbOf(c) {
+		var cv = document.createElement('canvas'); cv.width = cv.height = 1;
+		var x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c || '#fff'; x.fillRect(0, 0, 1, 1);
+		var d = x.getImageData(0, 0, 1, 1).data;
+		return [d[0] / 255, d[1] / 255, d[2] / 255];
+	}
+	function initNebula() {
+		var cv = ROOT && ROOT.querySelector('.e7rta-neb-gl');
+		if (!cv || NEB.gl) return;
+		var gl = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+		if (!gl) { cv.hidden = true; return; }
+		var sh = function (type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
+		var vs = sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }');
+		var fs = sh(gl.FRAGMENT_SHADER, NEB_FS);
+		if (!vs || !fs) { cv.hidden = true; return; }
+		var prog = gl.createProgram();
+		gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+		if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { cv.hidden = true; return; }
+		gl.useProgram(prog);
+		var buf = gl.createBuffer();
+		gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+		var loc = gl.getAttribLocation(prog, 'a');
+		gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+		['r', 't', 'c1', 'c2', 'c3', 'k'].forEach(function (k) { NEB.u[k] = gl.getUniformLocation(prog, k); });
+		NEB.gl = gl; NEB.prog = prog; NEB.t0 = performance.now();
+	}
+	/* (re)read the rank's colours and intensity, resize the buffer, and keep the loop running */
+	function paintSky() {
+		if (!ROOT) return;
+		initNebula();
+		drawStars();
+		if (!NEB.gl) return;
+		var cs = getComputedStyle(ROOT);
+		NEB.cols = [rgbOf(cs.getPropertyValue('--e7rta-accent').trim()), rgbOf(cs.getPropertyValue('--e7rta-accent-2').trim()), rgbOf(cs.getPropertyValue('--rk1').trim())];
+		var tier = (/e7rta--(\w+)/.exec(ROOT.className) || [])[1] || 'unranked';
+		// kept well below full strength: the sky is atmosphere, the data is the subject
+		NEB.k = 0.7 * (({ unranked: 0.45, bronze: 0.5, silver: 0.55, gold: 0.75, master: 0.8, challenger: 0.85, champion: 0.95, warlord: 1, emperor: 1, legend: 1.05 })[tier] || 0.7);
+		var cv = NEB.gl.canvas, w = Math.max(1, Math.round(cv.clientWidth * 0.65)), h = Math.max(1, Math.round(cv.clientHeight * 0.65));
+		if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+		frameNebula(performance.now());
+		if (!NEB.raf && !reduceMotion()) NEB.raf = raf(loopNebula);
+	}
+	function frameNebula(now) {
+		var gl = NEB.gl, c = NEB.cols;
+		if (!gl || !c) return;
+		gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+		gl.uniform2f(NEB.u.r, gl.canvas.width, gl.canvas.height);
+		gl.uniform1f(NEB.u.t, (now - NEB.t0) / 1000);
+		gl.uniform3fv(NEB.u.c1, c[0]); gl.uniform3fv(NEB.u.c2, c[1]); gl.uniform3fv(NEB.u.c3, c[2]);
+		gl.uniform1f(NEB.u.k, NEB.k);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
+	}
+	function loopNebula(now) {
+		NEB.raf = 0;
+		var visible = ROOT && ROOT.offsetParent !== null && !document.hidden;
+		if (visible && now - NEB.last > 50) { NEB.last = now; frameNebula(now); }   // ~20 fps is plenty for drifting gas
+		if (visible || ROOT) NEB.raf = visible ? raf(loopNebula) : setTimeout(function () { NEB.raf = raf(loopNebula); }, 500);
+	}
+	function drawStars() {
+		var cv = ROOT && ROOT.querySelector('.e7rta-stars');
+		if (!cv) return;
+		var w = cv.clientWidth, h = cv.clientHeight;
+		if (!w || !h) return;
+		var dpr = Math.min(2, window.devicePixelRatio || 1);
+		cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+		var ctx = cv.getContext('2d');
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, w, h);
+		var cs = getComputedStyle(ROOT), K1 = cs.getPropertyValue('--rk1').trim() || '#ffffff', B = cs.getPropertyValue('--e7rta-accent-2').trim() || '#ffffff';
+		var rnd = seeded(97), n = Math.round((w * h) / 2600);
+		var gauss = function () { return rnd() + rnd() + rnd() - 1.5; };
+		for (var i = 0; i < n; i++) {
+			var x, y;
+			if (rnd() < 0.36) { var t = rnd(); x = t * w; y = h * 0.06 + t * h * 0.34 + gauss() * h * 0.05; }
+			else { x = rnd() * w; y = rnd() * h; }
+			var r = Math.pow(rnd(), 3.4) * 1.5 + 0.22, c = rnd();
+			var col = c < 0.72 ? '#ffffff' : c < 0.86 ? K1 : B;
+			ctx.globalAlpha = 0.18 + rnd() * 0.7;
+			ctx.fillStyle = col;
+			ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+			if (r > 1.4) {
+				var g = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
+				g.addColorStop(0, col); g.addColorStop(1, 'transparent');
+				ctx.globalAlpha = 0.3; ctx.fillStyle = g;
+				ctx.fillRect(x - r * 5, y - r * 5, r * 10, r * 10);
+			}
+		}
+		ctx.globalAlpha = 1;
+	}
+
+	/* ---------- the constellation: your most-played hero's zodiac sign, drawn around the emblem ----------
+	   Stick figures approximate the real constellations; each sign is a list of polylines in a 0-1 box. */
+	var SIGNS = {
+		ram: [[[0, 0.62], [0.42, 0.4], [0.72, 0.42], [1, 0.62]]],
+		bull: [[[0, 0], [0.32, 0.45], [0.48, 0.58], [0.62, 0.46], [1, 0.08]], [[0.48, 0.58], [0.5, 1]]],
+		twins: [[[0.18, 0], [0.24, 0.5], [0.16, 1]], [[0.74, 0.04], [0.72, 0.52], [0.84, 1]], [[0.18, 0], [0.74, 0.04]], [[0.24, 0.5], [0.72, 0.52]]],
+		crab: [[[0.5, 0.48], [0.18, 0]], [[0.5, 0.48], [0.88, 0.08]], [[0.5, 0.48], [0.4, 1]]],
+		lion: [[[0.16, 0.1], [0.06, 0.34], [0.2, 0.56], [0.42, 0.52], [0.78, 0.62], [1, 0.92]], [[0.42, 0.52], [0.34, 0.86], [0.72, 0.96], [1, 0.92]]],
+		maiden: [[[0, 0.3], [0.28, 0.42], [0.5, 0.3], [0.72, 0.52], [1, 0.44]], [[0.5, 0.3], [0.44, 0.7], [0.36, 1]]],
+		scales: [[[0.5, 0], [0.1, 0.42], [0.9, 0.36], [0.5, 0]], [[0.1, 0.42], [0.2, 1]], [[0.9, 0.36], [0.84, 0.94]]],
+		scorpion: [[[0, 0.18], [0.16, 0.26], [0.3, 0.36], [0.4, 0.56], [0.46, 0.8], [0.62, 0.96], [0.82, 0.9], [0.92, 0.7]], [[0.16, 0.26], [0.04, 0.44]]],
+		archer: [[[0.08, 0.64], [0.3, 0.46], [0.56, 0.42], [0.62, 0.72], [0.3, 0.82], [0.08, 0.64]], [[0.56, 0.42], [0.82, 0.26]], [[0.62, 0.72], [1, 0.56]]],
+		goat: [[[0, 0.1], [0.22, 0.52], [0.5, 0.9], [0.76, 0.7], [1, 0.2], [0.56, 0.34], [0, 0.1]]],
+		waterbearer: [[[0, 0.3], [0.24, 0.18], [0.4, 0.46], [0.6, 0.34], [0.76, 0.62], [0.9, 0.5], [1, 0.92]]],
+		fish: [[[0, 0.02], [0.14, 0.18], [0.4, 0.52], [0.6, 0.96], [0.8, 0.72], [1, 0.78]], [[0.14, 0.18], [0.04, 0.34]]]
+	};
+	function topHero(v) { return (v && v.heroes || []).slice().sort(function (a, b) { return b.games - a.games; })[0] || null; }
+	function signOf(v) { var h = topHero(v); var z = h && window.E7_ZODIAC ? window.E7_ZODIAC[h.code] : null; return z && SIGNS[z] ? { sign: z, hero: h } : null; }
+	/* Animated SVG: the lines draw themselves in when the dashboard opens, each star twinkles on its own
+	   rhythm, and now and then a faint light travels along a line. No label: the sign is for the player to
+	   recognise. */
+	function drawConstellation(info) {
+		var host = ROOT && ROOT.querySelector('.e7rta-const');
+		if (!host) return;
+		if (!info) { host.innerHTML = ''; return; }
+		if (host.getAttribute('data-sign') === info.sign) return;   // same sign: keep the running animation
+		host.setAttribute('data-sign', info.sign);
+		var W = 300, H = 176, px = 30, py = 16, rnd = seeded(info.sign.length * 131 + 7);
+		var P = function (pt) { return (px + pt[0] * (W - px * 2)).toFixed(1) + ',' + (py + pt[1] * (H - py * 2)).toFixed(1); };
+		var lines = '', pulses = '', stars = '', seen = {}, n = 0;
+		SIGNS[info.sign].forEach(function (line, i) {
+			var pts = line.map(P).join(' ');
+			lines += '<polyline class="e7rta-cl-line" pathLength="1" points="' + pts + '" style="animation-delay:' + (0.35 + i * 0.25).toFixed(2) + 's"/>';
+			pulses += '<polyline class="e7rta-cl-pulse" pathLength="1" points="' + pts + '" style="--d:' + (2.5 + rnd() * 6).toFixed(2) + 's;--p:' + (8 + rnd() * 6).toFixed(1) + 's"/>';
+			line.forEach(function (pt) {
+				var k = pt.join(','); if (seen[k]) return; seen[k] = 1;
+				var c = P(pt).split(',');
+				stars += '<circle class="e7rta-cl-star" cx="' + c[0] + '" cy="' + c[1] + '" r="' + (1.4 + rnd() * 0.9).toFixed(2) + '" style="--d:' + (0.4 + n++ * 0.14).toFixed(2) + 's;--p:' + (3 + rnd() * 3).toFixed(2) + 's"/>';
+			});
+		});
+		host.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + lines + pulses + stars + '</svg>';
+	}
+	function withA(c, a) {
+		var m = /^#([0-9a-f]{6})$/i.exec(c || '');
+		if (m) { var n = parseInt(m[1], 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+		return 'rgba(255,255,255,' + a + ')';
 	}
 
 	function mount(rootEl, opts) {
 		ROOT = rootEl; OPTS = opts || {};
 		rootEl.classList.add('e7rta');
 		rootEl.innerHTML =
-			'<header class="e7rta-top"><div class="e7rta-brand"><span class="e7rta-brand-icon" aria-hidden="true"></span><p class="e7rta-sub" id="e7rta-identity"></p></div>' +
+			'<div class="e7rta-bgfx" aria-hidden="true">' + skyMarkup() + '</div>' +
+			'<header class="e7rta-top"><div class="e7rta-brand"><span class="e7rta-brand-icon" aria-hidden="true"></span><img class="e7rta-avatar" id="e7rta-avatar" alt="" /><div class="e7rta-who"><h2 class="e7rta-name" id="e7rta-name"></h2><p class="e7rta-meta" id="e7rta-meta"></p></div><p class="e7rta-sub" id="e7rta-identity"></p></div>' +
 			'<div class="e7rta-topctl"><div class="e7rta-seg e7rta-seg--lang" id="e7rta-lang" role="group"></div><div class="e7rta-seg" id="e7rta-season" role="group"></div><button class="e7rta-close" id="e7rta-close" type="button">✕</button></div></header>' +
 			'<div class="e7rta-layout">' +
 				'<aside class="e7rta-rail">' +
-					'<section class="e7rta-banner" id="e7rta-banner"><img class="e7rta-avatar" id="e7rta-avatar" alt="" /><div class="e7rta-who"><h2 class="e7rta-name" id="e7rta-name"></h2><p class="e7rta-meta" id="e7rta-meta"></p></div><img class="e7rta-emblem" id="e7rta-emblem" alt="" /><div class="e7rta-tierbox"><span class="e7rta-tiername" id="e7rta-tiername"></span><span class="e7rta-points" id="e7rta-points"></span></div></section>' +
-					'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-summary"></h3><dl class="e7rta-stats" id="e7rta-summary"></dl></section>' +
-					'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-tags"></h3><div class="e7rta-taglist" id="e7rta-tags"></div></section>' +
+					'<section class="e7rta-banner" id="e7rta-banner">' +
+						'<div class="e7rta-stage"><div class="e7rta-const" aria-hidden="true"></div><img class="e7rta-emblem" id="e7rta-emblem" alt="" /></div>' +
+						'<div class="e7rta-tierbox"><span class="e7rta-tiername" id="e7rta-tiername"></span><span class="e7rta-points" id="e7rta-points"></span></div>' +
+					'</section>' +
+					'<section class="e7rta-card e7rta-seasoncard"><h3 class="e7rta-cardtitle" id="e7rta-t-summary"></h3><div class="e7rta-season" id="e7rta-summary"></div></section>' +
 				'</aside>' +
 				'<main class="e7rta-main">' +
 					'<div class="e7rta-col">' +
 						'<section class="e7rta-card"><h3 class="e7rta-cardtitle"><span id="e7rta-t-recent"></span><em id="e7rta-recent-sub"></em></h3><div class="e7rta-formstrip" id="e7rta-formstrip"></div><div class="e7rta-boxes" id="e7rta-recent-boxes"></div><div class="e7rta-knobs" id="e7rta-knobs"></div></section>' +
-						'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-sessions"></h3><p class="e7rta-sub" id="e7rta-sessions-hint"></p><div class="e7rta-chips" id="e7rta-session-stats"></div><div class="e7rta-canvaswrap e7rta-canvaswrap--sessions"><canvas id="e7rta-c-sessions"></canvas></div><div class="e7rta-chips" id="e7rta-session-nav"></div></section>' +
+							'<section class="e7rta-card e7rta-card--grow"><h3 class="e7rta-cardtitle" id="e7rta-t-tags"></h3><div class="e7rta-taglist" id="e7rta-tags"></div></section>' +
 					'</div>' +
 					'<div class="e7rta-col">' +
-						'<section class="e7rta-card"><h3 class="e7rta-cardtitle"><span id="e7rta-t-rankpts"></span><em id="e7rta-rankpoints-sub"></em></h3><div class="e7rta-canvaswrap e7rta-canvaswrap--sm"><canvas id="e7rta-c-rankpts"></canvas></div></section>' +
-						'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-journey"></h3><div class="e7rta-canvaswrap e7rta-canvaswrap--journey"><canvas id="e7rta-c-journey"></canvas></div></section>' +
-						'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-fp"></h3><div class="e7rta-canvaswrap e7rta-canvaswrap--fp"><canvas id="e7rta-c-fp"></canvas></div></section>' +
+						'<section class="e7rta-card e7rta-card--grow"><h3 class="e7rta-cardtitle" id="e7rta-t-journey"></h3><div class="e7rta-canvaswrap e7rta-canvaswrap--journey"><canvas id="e7rta-c-journey"></canvas></div></section>' +
+							'<section class="e7rta-card"><h3 class="e7rta-cardtitle" id="e7rta-t-fp"></h3><div class="e7rta-meters" id="e7rta-fp"></div></section>' +
 					'</div>' +
 				'</main>' +
 				'<div class="e7rta-empty" id="e7rta-empty" hidden><p id="e7rta-empty-title"></p><p class="e7rta-sub" id="e7rta-empty-hint"></p></div>' +
 				'<div class="e7rta-loading" id="e7rta-loading" hidden><div class="e7rta-loader" aria-hidden="true"><span class="e7rta-loader-glow"></span><span class="e7rta-loader-ring"></span><span class="e7rta-loader-ring e7rta-loader-ring--2"></span><span class="e7rta-loader-mark"></span></div><p id="e7rta-loading-title"></p><p class="e7rta-sub" id="e7rta-loading-hint"></p></div>' +
 			'</div>' +
+			'<section class="e7rta-hl" id="e7rta-hl"><h3 class="e7rta-cardtitle"><span id="e7rta-t-hl"></span><em id="e7rta-hl-sub"></em></h3>' +
+				'<div class="e7rta-hl-body"><div class="e7rta-hl-cards" id="e7rta-hl-cards"></div>' +
+				'<div class="e7rta-hl-prime"><h4 class="e7rta-h4" id="e7rta-t-prime"></h4><div class="e7rta-canvaswrap e7rta-canvaswrap--prime"><canvas id="e7rta-c-prime"></canvas></div><p class="e7rta-sub" id="e7rta-prime-note"></p></div></div>' +
+			'</section>' +
 			'<section class="e7rta-tabs"><div class="e7rta-tablist" role="tablist" id="e7rta-tablist"></div><div class="e7rta-tabpanel" id="e7rta-panel" role="tabpanel"></div></section>' +
 			'<div class="e7rta-tooltip" id="e7rta-tooltip" hidden></div>';
 
@@ -1423,14 +1989,12 @@
 
 	/** Static chrome: everything in the markup that isn't rebuilt by the data renderers. */
 	function renderChrome() {
-		$('#e7rta-t-summary').textContent = T('card.summary');
+		$('#e7rta-t-summary').textContent = T('card.season');
+		$('#e7rta-t-hl').textContent = T('card.highlights');
 		$('#e7rta-t-tags').textContent = T('card.tags');
 		$('#e7rta-t-recent').textContent = T('card.recentForm');
-		$('#e7rta-t-sessions').textContent = T('card.sessions');
-		$('#e7rta-t-rankpts').textContent = T('card.rankPoints');
 		$('#e7rta-t-journey').textContent = T('card.journey');
 		$('#e7rta-t-fp').textContent = T('hero.firstVsSecond');
-		$('#e7rta-sessions-hint').textContent = T('sub.sessionsHint');
 		$('#e7rta-empty-title').textContent = T('empty.title');
 		$('#e7rta-empty-hint').textContent = T('empty.hint');
 		var loadTitle = $('#e7rta-loading-title'), loadHint = $('#e7rta-loading-hint');
@@ -1498,6 +2062,7 @@
 			state.tab = 'matches';
 			state.matchOpen = null;
 			state.matchShown = 60;
+			state.matchFilter = null;
 			state.heroOpen = null;
 		}
 		/* Battle pages stream in bursts. Rebuilding re-creates every chart, so coalesce the burst
@@ -1523,7 +2088,7 @@
 	function playEntrance() {
 		if (!ROOT) return;
 		var nodes = Array.prototype.slice.call(
-			ROOT.querySelectorAll('.e7rta-top, .e7rta-banner, .e7rta-card, .e7rta-tabs, .e7rta-empty')
+			ROOT.querySelectorAll('.e7rta-top, .e7rta-banner, .e7rta-card, .e7rta-hl, .e7rta-tabs, .e7rta-empty')
 		).filter(function (el) { return el.offsetParent !== null; });
 		ROOT.classList.remove('e7rta--enter');
 		void ROOT.offsetWidth;
@@ -1535,6 +2100,7 @@
 		void ROOT.offsetWidth;
 		ROOT.classList.add('e7rta--enter');
 		nodes.forEach(function (el) { el.classList.add('e7rta-anim'); });
+		countUp();
 	}
 
 	window.E7Render = { mount: mount, update: update, hideTip: hideTip, enter: playEntrance };

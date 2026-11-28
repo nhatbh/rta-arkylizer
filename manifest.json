@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "RTA Arkylizer",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"description": "Reads the Epic Seven match-history battle list straight from the page and renders a performance analysis: rank by match, points per match, sessions, warm-up, hero effectiveness and behaviour tags. English / Vietnamese.",
 	"host_permissions": ["https://epic7.onstove.com/*", "https://e7api.onstove.com/*"],
 	"permissions": ["storage", "unlimitedStorage"],
@@ -15,7 +15,7 @@
 		},
 		{
 			"matches": ["https://epic7.onstove.com/*"],
-			"js": ["vendor/chart.umd.js", "src/heroes.js", "src/artifacts.js", "src/i18n.js", "src/aggregate.js", "src/render.js", "src/content.js"],
+			"js": ["vendor/chart.umd.js", "src/heroes.js", "src/zodiac.js", "src/artifacts.js", "src/i18n.js", "src/aggregate.js", "src/render.js", "src/content.js"],
 			"run_at": "document_start",
 			"css": ["src/styles.css"]
 		}
